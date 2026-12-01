@@ -1,0 +1,131 @@
+package org.ikigaidigital.adapter.persistence
+
+import org.assertj.core.api.Assertions.assertThat
+import org.ikigaidigital.TestcontainersConfiguration
+import org.ikigaidigital.TimeDeposit
+import org.ikigaidigital.domain.TimeDepositWithWithdrawals
+import org.ikigaidigital.domain.Withdrawal
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.context.annotation.Import
+import org.springframework.jdbc.core.simple.JdbcClient
+import java.math.BigDecimal
+import java.time.LocalDate
+
+@SpringBootTest(properties = ["spring.flyway.locations=classpath:db/migration"])
+@Import(TestcontainersConfiguration::class)
+class JdbcTimeDepositRepositoryTest @Autowired constructor(
+    private val repository: JdbcTimeDepositRepository,
+    private val jdbcClient: JdbcClient,
+) {
+
+    @BeforeEach
+    fun cleanDatabase() {
+        jdbcClient.sql("TRUNCATE withdrawals, time_deposits RESTART IDENTITY").update()
+    }
+
+    @Test
+    fun `findBatchAfter returns deposits after lastId in id order up to the limit`() {
+        insertDeposit(20, "basic", 31, "1000.00")
+        insertDeposit(3, "student", 365, "10.10")
+        insertDeposit(8, "premium", 46, "18.00")
+        insertDeposit(7, "gold", 100, "1.00")
+
+        assertThat(repository.findBatchAfter(Int.MIN_VALUE, 2)).containsExactly(
+            TimeDeposit(id = 3, planType = "student", balance = 10.1, days = 365),
+            TimeDeposit(id = 7, planType = "gold", balance = 1.0, days = 100),
+        )
+        assertThat(repository.findBatchAfter(7, 10).map { it.id }).containsExactly(8, 20)
+        assertThat(repository.findBatchAfter(20, 10)).isEmpty()
+    }
+
+    @Test
+    fun `updateBalances stores only the balance, rounded to 2 decimal places`() {
+        insertDeposit(1, "premium", 46, "10.10")
+        insertDeposit(2, "basic", 31, "500.00")
+        insertWithdrawal(1, 1, "5.00", "2026-11-20")
+
+        repository.updateBalances(
+            listOf(TimeDeposit(id = 1, planType = "basic", balance = 10.139999999999999, days = 999)),
+        )
+
+        val deposits = jdbcClient.sql("SELECT id, plan_type, days, balance FROM time_deposits ORDER BY id")
+            .query { rs, _ ->
+                listOf(rs.getInt("id"), rs.getString("plan_type"), rs.getInt("days"), rs.getBigDecimal("balance"))
+            }
+            .list()
+        assertThat(deposits).containsExactly(
+            listOf(1, "premium", 46, BigDecimal("10.14")),
+            listOf(2, "basic", 31, BigDecimal("500.00")),
+        )
+        val withdrawals = jdbcClient.sql("SELECT id, time_deposit_id, amount, date FROM withdrawals")
+            .query { rs, _ ->
+                listOf(rs.getInt("id"), rs.getInt("time_deposit_id"), rs.getBigDecimal("amount"), rs.getObject("date", LocalDate::class.java))
+            }
+            .list()
+        assertThat(withdrawals).containsExactly(listOf(1, 1, BigDecimal("5.00"), LocalDate.parse("2026-11-20")))
+    }
+
+    @Test
+    fun `updateBalances with no deposits changes nothing`() {
+        insertDeposit(1, "basic", 31, "500.00")
+
+        repository.updateBalances(emptyList())
+
+        assertThat(repository.findBatchAfter(Int.MIN_VALUE, 10))
+            .containsExactly(TimeDeposit(id = 1, planType = "basic", balance = 500.0, days = 31))
+    }
+
+    @Test
+    fun `findAllWithWithdrawals groups withdrawals per deposit in id order and gives an empty list when none`() {
+        insertDeposit(20, "premium", 46, "1000.00")
+        insertDeposit(3, "basic", 31, "500.00")
+        insertDeposit(7, "gold", 100, "1.00")
+        insertWithdrawal(5, 3, "20.00", "2026-11-02")
+        insertWithdrawal(4, 20, "250.00", "2026-11-20")
+        insertWithdrawal(2, 3, "100.00", "2026-10-15")
+
+        assertThat(repository.findAllWithWithdrawals()).containsExactly(
+            TimeDepositWithWithdrawals(
+                id = 3,
+                planType = "basic",
+                balance = BigDecimal("500.00"),
+                days = 31,
+                withdrawals = listOf(
+                    Withdrawal(id = 2, amount = BigDecimal("100.00"), date = LocalDate.parse("2026-10-15")),
+                    Withdrawal(id = 5, amount = BigDecimal("20.00"), date = LocalDate.parse("2026-11-02")),
+                ),
+            ),
+            TimeDepositWithWithdrawals(
+                id = 7,
+                planType = "gold",
+                balance = BigDecimal("1.00"),
+                days = 100,
+                withdrawals = emptyList(),
+            ),
+            TimeDepositWithWithdrawals(
+                id = 20,
+                planType = "premium",
+                balance = BigDecimal("1000.00"),
+                days = 46,
+                withdrawals = listOf(
+                    Withdrawal(id = 4, amount = BigDecimal("250.00"), date = LocalDate.parse("2026-11-20")),
+                ),
+            ),
+        )
+    }
+
+    private fun insertDeposit(id: Int, planType: String, days: Int, balance: String) {
+        jdbcClient.sql("INSERT INTO time_deposits (id, plan_type, days, balance) VALUES (?, ?, ?, ?)")
+            .params(id, planType, days, BigDecimal(balance))
+            .update()
+    }
+
+    private fun insertWithdrawal(id: Int, depositId: Int, amount: String, date: String) {
+        jdbcClient.sql("INSERT INTO withdrawals (id, time_deposit_id, amount, date) VALUES (?, ?, ?, ?)")
+            .params(id, depositId, BigDecimal(amount), LocalDate.parse(date))
+            .update()
+    }
+}
