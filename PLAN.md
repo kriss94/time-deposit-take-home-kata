@@ -1,6 +1,6 @@
 # PLAN — XA Bank Time Deposit
 
-Implementation plan for the kata. Requirements: [README.md](README.md). Rules: [AGENTS.md](AGENTS.md). State and assumptions: [HANDOFF.md](HANDOFF.md).
+Implementation plan for the kata. Requirements: [README.md](README.md). Rules: [AGENTS.md](AGENTS.md). State: [HANDOFF.md](HANDOFF.md). Assumptions: [ASSUMPTIONS.md](ASSUMPTIONS.md).
 Decisions here were approved by the human on 2026-12-01; changing one requires a new decision in HANDOFF.md.
 
 ## 1. Requirements traceability
@@ -22,8 +22,8 @@ Decisions here were approved by the human on 2026-12-01; changing one requires a
 | Hexagonal architecture | Domain / application / adapters / config packages | Section 3 | change-reviewer |
 | Testcontainers | PostgreSQL container via `@ServiceConnection` | `src/test/.../TestcontainersConfiguration` | Persistence + E2E tests |
 | Invalid input handling not required | Not built | — | — |
-| Ambiguities justified in code comments | HANDOFF assumptions and decisions; no comments in the interest code (HANDOFF decision 14) | HANDOFF.md, PLAN.md §2/§4 | change-reviewer |
-| How to trigger endpoints via Swagger; AI usage docs | Appended README sections, `docs/ai/` | Step 8 | Manual check |
+| Ambiguities justified in code comments | `ASSUMPTIONS.md` (stable IDs, "Pinned by" tests); no comments in production code (HANDOFF decision 32, a deliberate departure from the README wording) | `ASSUMPTIONS.md` | change-reviewer |
+| How to trigger endpoints via Swagger; AI usage docs | Appended README section, `ASSUMPTIONS.md`, `AI_USAGE.md`, `docs/ai/prompts/` | Steps 8–9 | Manual check |
 
 ## 2. Legacy behaviour
 
@@ -154,7 +154,7 @@ interface InterestPolicy {
 3. Add the plan type to the expected set in `InterestPolicyConfigurationTest`, which pins exactly the registered plans.
 4. Optionally add a seed row in a new `db/seed` file or the E2E data.
 
-No existing production file changes: the scan registers the bean, Spring injects it into the calculator, the DB has no `CHECK` on `plan_type`. The only existing file that changes is `InterestPolicyConfigurationTest` (step 3), on purpose, so a policy cannot be registered or dropped unnoticed. `legacyPolicies()` stays the fixed legacy set for no-arg callers; the new plan reaches production through the scanned list (step 6). `legacyPolicies()` stays the fixed legacy set for no-arg callers; the new plan reaches production through the scanned list (step 6).
+No existing production file changes: the scan registers the bean, Spring injects it into the calculator, the DB has no `CHECK` on `plan_type`. The only existing file that changes is `InterestPolicyConfigurationTest` (step 3), on purpose, so a policy cannot be registered or dropped unnoticed. `legacyPolicies()` stays the fixed legacy set for no-arg callers; the new plan reaches production through the scanned list (step 6).
 
 Test doubles of `InterestPolicy` must be anonymous `object : InterestPolicy` expressions inside the test method, never named classes in `org.ikigaidigital.domain.interest` — the filtered scan would register them in every Spring test context.
 
@@ -317,8 +317,8 @@ Order of work: requirements → analysis (this plan) → problems → tests (ste
 | 5 ✅ done (#6) | `feat/interest-strategies` | `InterestPolicy`, 3 policies, `NoInterestPeriod`, calculator delegates, extensibility tests | Characterization tests unchanged and green; `TimeDeposit` diff empty | `refactor: extract interest policy per plan type`; `test: cover registering a custom interest policy` |
 | 6 ✅ done (#7) | `feat/persistence` | Dependencies, `compose.yaml`, V1 + seed, `TimeDepositRepository`, `Withdrawal`, read model, JDBC adapter, `UpdateAllBalancesService`, policy configuration | Repository + application tests green; app starts with `./mvnw spring-boot:run` | `build: add jdbc, flyway, postgresql and testcontainers dependencies`; `feat: add time deposit schema and sample data`; `feat: add jdbc time deposit repository`; `feat: wire interest policies into spring context`; `feat: update all balances in keyset batches` |
 | 7 ✅ done (#8) | `feat/time-deposit-api` | Controller, DTOs, `ListTimeDepositsService`, OpenAPI annotations, E2E + contract tests | Both endpoints work in Swagger UI; contract test green | `fix: lock update batch rows against overlapping runs`; `feat: add time deposit api endpoints`; `test: assert api exposes exactly two business endpoints`; `docs: record api decisions in plan and handoff`; `docs(ai): add time deposit api prompt` |
-| 8 ✅ done (#9) | `feat/submission-docs` | Append README sections (run, Swagger walkthrough, assumptions, AI summary); finish `docs/ai/AI_WORKFLOW.md` table | A reader can run and trigger both endpoints from README alone | `docs: add run and swagger instructions`; `docs: summarise ai-assisted development` |
-| 9 | `fix/final-review` (only if needed) | Architecture review, dead code, full change-reviewer pass over `main`, full test run | No open blockers; `./mvnw -B verify` green | `fix: …` / `refactor: …` per finding |
+| 8 ✅ done (#9) | `feat/submission-docs` | Append README sections (run, Swagger walkthrough, assumptions, AI summary); finish the AI workflow doc table (now `AI_USAGE.md`) | A reader can run and trigger both endpoints from README alone | `docs: add run and swagger instructions`; `docs: summarise ai-assisted development` |
+| 9 ✅ done | `fix/final-review` | Architecture review, dead code, full change-reviewer pass over `main`, full test run; upstream's new submission checklist (`ASSUMPTIONS.md`, `AI_USAGE.md`, literal-value tests) | No open blockers; `./mvnw -B verify` green | `docs: …` per deliverable (see HANDOFF task log); no `fix:` / `refactor:` needed |
 
 ## 11. Out of scope / risks
 
