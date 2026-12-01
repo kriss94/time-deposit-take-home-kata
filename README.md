@@ -1,3 +1,5 @@
+> **Solution:** see [Solution](#solution) – run instructions, Swagger walkthrough, assumptions, AI workflow.
+
 # Time Deposit Refactoring Kata - Take-Home Assignment
 
 ## XA Bank Time Deposit
@@ -70,3 +72,154 @@ A junior developer implemented domain logic for a time deposit system but did no
 ### Submission Instructions
 - Provide clear instructions on how to trigger the endpoints using the Swagger contract.
 - Email the link to your public GitHub repository.
+
+## Solution
+
+Kotlin, Spring Boot 4.2, PostgreSQL with Flyway, springdoc-openapi, Testcontainers. Plan and design rationale: [PLAN.md](PLAN.md). Detailed decisions and assumptions log: [HANDOFF.md](HANDOFF.md). AI setup: [docs/ai/AI_WORKFLOW.md](docs/ai/AI_WORKFLOW.md).
+
+### Quick start
+
+Prerequisites: Java 17+ and Docker running. Maven comes with the wrapper.
+
+```bash
+./mvnw spring-boot:run
+```
+
+- Spring Boot's Docker Compose support starts PostgreSQL from [`compose.yaml`](compose.yaml) (`postgres:18.1-alpine`, random host port).
+- Flyway applies the schema (`db/migration`) and the sample data (`db/seed`). The log shows `Successfully applied 2 migrations`.
+- The app listens on port 8080. If 8080 is taken: `./mvnw spring-boot:run -Dspring-boot.run.arguments=--server.port=8081` (and use 8081 in the URLs below).
+- Stop with Ctrl+C. Spring Boot then stops the PostgreSQL container but does not remove it.
+
+**Reset the sample data.** A POST changes balances permanently, and a restart keeps them: the container and its volume survive, and Flyway does not re-run the unchanged seed (which also uses `ON CONFLICT DO NOTHING`). For a fresh database, stop the app and run:
+
+```bash
+docker compose down -v
+```
+
+The next `./mvnw spring-boot:run` creates a new container and loads the seed again.
+
+### Trigger the endpoints with Swagger
+
+1. Open http://localhost:8080/swagger-ui/index.html and expand **Time deposits**.
+2. `GET /time-deposits` → **Try it out** → **Execute**. Response 200 with the 8 sample deposits below.
+3. `POST /time-deposits/balance-updates` → **Try it out** → **Execute**. Response 204, no body.
+4. `GET /time-deposits` → **Execute** again. The balances now include one month of interest.
+
+| id | plan | days | balance before | after one POST | demonstrates |
+|---|---|---|---|---|---|
+| 1 | basic | 30 | 1000.00 | 1000.00 | no interest in the first 30 days |
+| 2 | basic | 31 | 1000.00 | 1000.83 | basic 1% p.a. from day 31; has 2 withdrawals |
+| 3 | premium | 45 | 1000.00 | 1000.00 | premium earns nothing up to day 45 |
+| 4 | premium | 46 | 1000.00 | 1004.17 | premium 5% p.a. from day 46; has 1 withdrawal |
+| 5 | student | 365 | 1000.00 | 1002.50 | student 3% p.a. still on day 365 |
+| 6 | student | 366 | 1000.00 | 1000.00 | student earns nothing after 1 year |
+| 7 | gold | 100 | 1000.00 | 1000.00 | unknown plan: 0%; `withdrawals: []` |
+| 8 | basic | 31 | 18.00 | 18.01 | legacy rounding kept (exact decimal maths would give 18.02) |
+
+Each POST applies one more month of interest, so it is not idempotent. `days` and withdrawals never change.
+
+The same from a terminal:
+
+```bash
+curl -s http://localhost:8080/time-deposits
+curl -s -i -X POST http://localhost:8080/time-deposits/balance-updates
+curl -s http://localhost:8080/time-deposits
+```
+
+The OpenAPI contract is served at http://localhost:8080/v3/api-docs.
+
+### Run the tests
+
+```bash
+./mvnw verify
+```
+
+Docker must be running: the persistence and HTTP tests start PostgreSQL with Testcontainers. CI runs `./mvnw -B verify`.
+
+- **Characterization** – `TimeDepositCalculatorTest` pins legacy `updateBalance` results to the exact `Double` (18 cases: days 30/31, 45/46, 365/366, unknown and case-sensitive plan, rounding). Written before the refactor.
+- **Domain / application** – calculator extensibility in `TimeDepositCalculatorTest` (custom policy, unregistered plan, duplicate plan type), added with the refactor; `UpdateAllBalancesServiceTest` runs the real calculator over an in-memory repository with several batch sizes; `InterestPolicyConfigurationTest` pins the scanned policies.
+- **Repository (Testcontainers)** – `JdbcTimeDepositRepositoryTest`: keyset paging, row locks, only `balance` written (rounded to 2 dp), withdrawals grouped; `SampleDataBalanceUpdateTest`: the seed plus one update with batch size 3.
+- **HTTP end-to-end** – `TimeDepositApiTest`: real HTTP on a random port; README schema, two-decimal money, ISO dates, POST → 204, one and two POSTs.
+- **Contract** – `OpenApiContractTest`: `/v3/api-docs` has exactly the two business paths; POST documents only 204.
+- **Smoke** – `TimeDepositApplicationTest`: the application context starts against a Testcontainers database.
+
+### Design in brief
+
+Hexagonal: `adapter → application → domain`. The domain imports nothing from Spring, JDBC or web.
+
+```
+org.ikigaidigital
+├── TimeDeposit, TimeDepositCalculator   legacy public API; the calculator delegates to interest policies
+├── domain                               read model for "list all" (TimeDepositWithWithdrawals, Withdrawal)
+│   └── interest                         InterestPolicy, one class per plan, NoInterestPeriod (30-day rule)
+├── application                          use-case services + TimeDepositRepository (outbound port)
+├── adapter.web                          TimeDepositController, response DTOs, OpenAPI annotations
+├── adapter.persistence                  JdbcTimeDepositRepository (SQL, Double ↔ BigDecimal)
+└── config                               InterestPolicyConfiguration (policy scan, calculator bean)
+```
+
+- **POST** `/time-deposits/balance-updates`: the controller calls `UpdateAllBalancesService`, which reads deposits in keyset batches, runs `TimeDepositCalculator.updateBalance` on each batch and writes the balances back.
+- **GET** `/time-deposits`: the controller calls `ListTimeDepositsService`, which loads all deposits and their withdrawals with two queries; the controller maps them to response DTOs.
+
+Details, sequence diagrams and rejected alternatives: [PLAN.md](PLAN.md) §3–§8.
+
+### Scalability
+
+Two meanings are addressed. Interest rules: each plan is one `InterestPolicy` class, registered by a filtered component scan and injected into the calculator, so a new plan needs no change to existing production code. Volume: update-all reads batches with `WHERE id > ? ORDER BY id LIMIT ?` (500 rows by default, `time-deposit.balance-update.batch-size`), with one transaction and one JDBC batch update per batch, so the table is never loaded into memory at once. GET uses two queries (deposits, withdrawals) grouped in memory, so there is no N+1.
+
+Known limitations:
+- Partial failure: batches already committed keep their interest; a re-run applies it again.
+- A single trigger (e.g. a monthly scheduler) is assumed. Overlapping POSTs are not rejected; each waits on the batch row locks (`FOR UPDATE`) and applies its own month.
+- No pagination on GET: the README asks for all deposits, so a very large table comes back in one response.
+
+### Adding a new interest plan
+
+1. Add `src/main/kotlin/org/ikigaidigital/domain/interest/<Name>InterestPolicy.kt` implementing `InterestPolicy` (`planType` and `monthlyInterest`). Call `NoInterestPeriod.isOver` if the 30-day rule should apply.
+2. Test its boundaries through `TimeDepositCalculator(listOf(<Name>InterestPolicy()))`. Test doubles of `InterestPolicy` must be anonymous objects: a named class in that package would be picked up by the scan.
+3. Add the plan type to the expected set in `InterestPolicyConfigurationTest`, which pins exactly the registered plans.
+
+No production file changes: the scan registers the policy, Spring injects it into the calculator, and `plan_type` has no DB `CHECK`. Rounding stays in the calculator.
+
+### Assumptions
+
+Where the README wording and the legacy code differ, the code wins. ✔ = pinned by a test. Full log: [HANDOFF.md → Assumptions](HANDOFF.md#assumptions).
+
+Interest rules
+- ✔ One `updateBalance` call (one POST) = one month of interest: `balance * annualRate / 12`.
+- ✔ No interest for days ≤ 30. The rule is applied by the three existing plans; a future plan may opt out.
+- ✔ Premium earns from day 46; student earns on days 31–365 and nothing from day 366.
+- ✔ Unknown plan type → 0%, balance unchanged. Plan types are case-sensitive (`basic`, not `Basic`).
+- ✔ `days` is never incremented, neither by the legacy calculator nor by the API.
+- Withdrawals do not affect interest: the stored balance is already net of withdrawals.
+
+Data and money
+- ✔ Legacy rounding is reproduced exactly (`Double` arithmetic, then the interest rounded `HALF_UP` to 2 dp), e.g. 18.00 → 18.01.
+- ✔ Stored balances have exactly 2 decimals. Columns are `NUMERIC(15,2)`; `Double` is used only on the legacy calculation path (`TimeDeposit`, the policies), and the persistence adapter converts it.
+- The sample-data seed is enabled by default in every environment, because there is no create endpoint; a real deployment would enable it only in a local profile.
+- Physical names are snake_case (`time_deposits`, `plan_type`); the README table names are logical.
+
+API
+- ✔ Update-all is `POST /time-deposits/balance-updates` → 204; not idempotent (two POSTs = two months).
+- ✔ `withdrawals` in GET is the full list of `{id, amount, date}`, `[]` when none, ordered by id.
+- ✔ Money in JSON has exactly two decimals (`1000.00`); dates are ISO `yyyy-MM-dd`.
+- ✔ Swagger/OpenAPI paths are tooling, not business endpoints; exactly two business endpoints exist.
+
+Scope
+- Invalid input and exception handling are not built (README: not required).
+- The interest code has no assumption comments; assumptions live in HANDOFF.md and PLAN.md (human decision, HANDOFF decision 14).
+
+### Out of scope
+
+- Input validation and error mapping – the README says not required.
+- Idempotent update-all – each POST is one month by design; a "last interest month" guard would be the extension.
+- Recovery from a partial failure – per-batch commits, see Scalability.
+- Rejecting concurrent runs – overlapping runs are serialized per batch, not refused (refusing needs error mapping).
+- Incrementing `days` – the legacy code never does it and the requirements do not ask for it.
+- Authentication and authorization – not in the requirements.
+- Creating deposits or withdrawals – only two endpoints are allowed; data comes from the seed.
+- Pagination on GET – the README asks for all deposits; keyset query parameters would be the extension.
+- Rejecting negative balances – legacy behaviour kept (negative interest).
+
+### AI-assisted development
+
+Claude Code, an agent working in this repository, did the implementation under the rules in [AGENTS.md](AGENTS.md), which it loads through [CLAUDE.md](CLAUDE.md). From the AI setup (PR #3) onwards, each step started with a prompt drafted with Claude in the claude.ai app and reviewed and edited by the human; those prompts are stored verbatim in [docs/ai/prompts/](docs/ai/prompts/README.md), with follow-ups (prompts for the first two PRs were not recorded). From then on the agent worked tests-first in small steps, kept [HANDOFF.md](HANDOFF.md) up to date and ran a read-only `change-reviewer` subagent ([.claude/agents/change-reviewer.md](.claude/agents/change-reviewer.md)) before proposing commits. The human created the branches, made the design decisions, reviewed every diff, committed and merged; the agent never committed or pushed. Tools, per-step contributions and the cases where the AI needed correction: [docs/ai/AI_WORKFLOW.md](docs/ai/AI_WORKFLOW.md).
