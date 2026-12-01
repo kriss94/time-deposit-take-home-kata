@@ -59,6 +59,7 @@ Decisions here were approved by the human on 2026-12-01; changing one requires a
 | 15 | premium | 18.00 | 46 | 18.07 | legacy Double rounding (pure: 18.08) |
 | 16 | premium | 10.10 | 46 | 10.139999999999999 | balance itself is not rounded |
 | 17 | basic | 1234567.00 | 45 | 1235595.81 | case from the original placeholder test |
+| 18 | basic | 150.00 | 31 | 150.13 | interest is exactly 0.125: rounding mode is HALF_UP (HALF_EVEN/HALF_DOWN: 150.12) |
 
 Plus: a list with several plans is updated element by element in one call; calling twice applies interest twice (basic 1000.00 day 31 → 1000.83 → `1001.6600000000001`, Double drift again); `days` unchanged.
 
@@ -277,7 +278,7 @@ No `verify()`, no mocks; tests assert balances, DB state and HTTP responses.
 
 | Level | Test | What it proves |
 |---|---|---|
-| Domain (pure unit) | `TimeDepositCalculatorTest` | Characterization cases 1–17 + multi-element list + double call, via the no-arg constructor |
+| Domain (pure unit) | `TimeDepositCalculatorTest` | Characterization cases 1–18 + multi-element list + double call, via the no-arg constructor |
 | Domain (pure unit) | `TimeDepositCalculatorTest` (extensibility) | An anonymous test policy passed to the constructor is applied; duplicate plan types are rejected |
 | Application (real domain + in-memory fake) | `UpdateAllBalancesServiceTest` | Every deposit updated exactly once with batch size 2 and 5, 4 and 0 deposits (loop termination, exact multiple, empty); uses `TransactionOperations.withoutTransaction()`, no mocks |
 | Persistence (Testcontainers) | `JdbcTimeDepositRepositoryTest` | Keyset page order/limit; balances persisted and rounded to 2 dp (case 16 → 10.14); withdrawals grouped per deposit, `[]` when none |
