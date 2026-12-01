@@ -60,11 +60,12 @@ Rules for any AI coding agent working in this repository.
 - If something is ambiguous, **STOP and ask** the human instead of assuming.
   Agreed assumptions go to `HANDOFF.md` and, where relevant, to a short code comment (README asks to justify assumptions in code comments).
 - Do not add dependencies without stating why; prefer versions managed by the Spring Boot parent.
+- At the end of each task run the `change-reviewer` subagent ([.claude/agents/change-reviewer.md](.claude/agents/change-reviewer.md)), fix all blockers, and include its findings — and what you fixed or deliberately left — in the final report.
 
 ## Git rules
 
 - **NEVER** run `git commit`, `git push`, `git merge`, `git rebase`, `git reset`, `git checkout -- <file>`, `git switch`, or anything that changes history, branches or remote state.
-- Allowed: read-only commands (`git status`, `git diff`, `git log`, `git show`).
+- Allowed: read-only commands (`git status`, `git diff`, `git diff --staged`, `git log`, `git show`, `git ls-files`).
 - At the end of each task propose:
   - atomic commits — files + Conventional Commits message for each,
   - a PR description following [.github/pull_request_template.md](.github/pull_request_template.md).
@@ -101,6 +102,7 @@ Rules for any AI coding agent working in this repository.
 - `./mvnw -B verify` green.
 - No unused code.
 - `HANDOFF.md` updated.
+- `change-reviewer` run, no open blockers.
 - Commit + PR proposal ready.
 
 ## Handoff protocol

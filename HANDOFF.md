@@ -18,6 +18,7 @@ Concise working log. Read at the start of every task (see [AGENTS.md](AGENTS.md)
 6. Maven Wrapper with pinned, checksum-verified Maven; enforcer rules for minimum Maven and Java versions — reproducible builds; hiring company requires Java >= 17.
 7. CI pipeline, CodeQL, dependency review, Dependabot, CODEOWNERS, PR template — safety net for AI-generated changes and visible DevOps hygiene.
 8. AI agent rules in `AGENTS.md`, working log in `HANDOFF.md`, prompts stored verbatim in `docs/ai/prompts/`; `CLAUDE.md` imports `AGENTS.md` — tool-agnostic rules, Claude Code reads `CLAUDE.md` natively but not `AGENTS.md`.
+9. Read-only `change-reviewer` subagent (`.claude/agents/change-reviewer.md`) run at the end of each task — catches kata-constraint and `AGENTS.md` violations before the human reviews and commits; no Edit/Write tools and instructed to use Bash only for read-only git and `./mvnw -B verify` (prompt-enforced), so it reports instead of "fixing" things unreviewed.
 
 ## Assumptions
 
@@ -41,8 +42,7 @@ Concise working log. Read at the start of every task (see [AGENTS.md](AGENTS.md)
 
 1. HTTP method and path for "update all balances" (e.g. `POST /time-deposits/balance-updates` vs `PUT`/`PATCH`) — decide in `PLAN.md`.
 2. Shape of `withdrawals` in the GET response: full list (`id`, `amount`, `date`) or a count/sum? README lists only the field name.
-3. Prompts `01`–`03` (tasks before this one) are not in the repo yet — human to add them to `docs/ai/prompts/` if available.
-4. Should `TimeDepositCalculator` remain the entry point used by the new code (delegating to the extensible design), or stay as a legacy facade only exercised by tests?
+3. Should `TimeDepositCalculator` remain the entry point used by the new code (delegating to the extensible design), or stay as a legacy facade only exercised by tests?
 
 ## Task log
 
@@ -50,4 +50,4 @@ Concise working log. Read at the start of every task (see [AGENTS.md](AGENTS.md)
 |---|---|---|---|
 | 2026-12-01 | `feat/spring-boot-setup` | #1 | Kotlin-only repo at root, pom cleanup, Spring Boot 4.2 + springdoc skeleton, CVE overrides, context smoke test. |
 | 2026-12-01 | `chore/ci-and-repo-safeguards` | #2 | Maven Wrapper + enforcer, CI build & test, CodeQL, dependency review, Dependabot, CODEOWNERS, PR template. |
-| 2026-12-01 | `feat/ai-agent-setup` | (pending) | `AGENTS.md`, `HANDOFF.md`, `CLAUDE.md`, AI workflow docs skeleton, prompts log. |
+| 2026-12-01 | `feat/ai-agent-setup` | #3 | `AGENTS.md`, `HANDOFF.md`, `CLAUDE.md`, AI workflow docs skeleton, prompts log; read-only `change-reviewer` subagent wired into workflow and definition of done. |
