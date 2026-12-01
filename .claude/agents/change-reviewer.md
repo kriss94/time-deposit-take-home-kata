@@ -40,9 +40,13 @@ You are a second pair of eyes before the human commits — not a replacement for
 
 ### Money
 New code uses `BigDecimal`. Two distinct rules — do not mix them up:
-- (a) Legacy interest rounding in `updateBalance` must keep `BigDecimal(double).setScale(2, HALF_UP)` exactly (`HANDOFF.md` assumption 11). Replacing it with `BigDecimal.valueOf` is a behaviour change.
+- (a) Legacy interest rounding in `updateBalance` must keep `BigDecimal(double).setScale(2, HALF_UP)` exactly (`ASSUMPTIONS.md` A13). Replacing it with `BigDecimal.valueOf` is a behaviour change.
 - (b) Converting a `Double` balance at an adapter boundary uses `BigDecimal.valueOf(double)`, scale 2, `HALF_UP`.
 - No float noise (e.g. `100.00999999`) in JSON or the database.
+- Every `Double` ↔ DB round trip keeps every cent at the column's full precision.
+
+### Concurrency
+- For every non-idempotent write path: what do two overlapping calls do? A lost update is a blocker unless a test pins the behaviour.
 
 ### Scalability
 - Adding a plan does not require modifying existing calculation code.
@@ -59,9 +63,17 @@ New code uses `BigDecimal`. Two distinct rules — do not mix them up:
 - Boundaries covered: day 30/31, premium 45/46, student 365/366, rounding, unknown plan.
 - Integration tests do not leak state between tests.
 - Every test can fail on a real defect; no duplicates.
+- The agent's report names a hand-made mutant that fails each new test.
 
 ### Assumptions
-- Ambiguous requirements are resolved in `HANDOFF.md` and with a short comment next to the affected code.
+- Ambiguous requirements are resolved in `ASSUMPTIONS.md` (stable ID); production code carries no comments (HANDOFF decision 32).
+- Every "Pinned by" in `ASSUMPTIONS.md` names an existing test that asserts it.
+
+### Docs
+- Every claim in changed docs matches the code; every relative link and anchor resolves.
+
+### Build output
+- Compiler and deprecation warnings in the `./mvnw -B verify` output are findings, even when the build is green.
 
 ### Clean code
 - Clear naming, small focused units, no dead or commented-out code.
