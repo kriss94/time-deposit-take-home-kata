@@ -3,3 +3,7 @@ spring:
     name: time-deposit
   flyway:
     locations: classpath:db/migration,classpath:db/seed
+
+time-deposit:
+  balance-update:
+    batch-size: 500
