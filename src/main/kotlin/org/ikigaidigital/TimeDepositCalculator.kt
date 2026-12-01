@@ -1,27 +1,29 @@
 package org.ikigaidigital
 
+import org.ikigaidigital.domain.interest.BasicInterestPolicy
+import org.ikigaidigital.domain.interest.InterestPolicy
+import org.ikigaidigital.domain.interest.PremiumInterestPolicy
+import org.ikigaidigital.domain.interest.StudentInterestPolicy
 import java.math.BigDecimal
 import java.math.RoundingMode
 
-class TimeDepositCalculator {
-    fun updateBalance(xs: List<TimeDeposit>) {
-        for (i in xs.indices) {
-            var interest = 0.0
-            if (xs[i].days > 30) {
-                if (xs[i].planType == "student") {
-                    if (xs[i].days < 366) {
-                        interest += xs[i].balance * 0.03 / 12
-                    }
-                } else if (xs[i].planType == "premium") {
-                    if (xs[i].days > 45) {
-                        interest += xs[i].balance * 0.05 / 12
-                    }
-                } else if (xs[i].planType == "basic") {
-                    interest += xs[i].balance * 0.01 / 12
-                }
+class TimeDepositCalculator(policies: List<InterestPolicy> = legacyPolicies()) {
+    private val policiesByPlanType: Map<String, InterestPolicy> = buildMap {
+        for (policy in policies) {
+            require(put(policy.planType, policy) == null) {
+                "Duplicate interest policy for plan type '${policy.planType}'"
             }
-            val a2d = BigDecimal(interest).setScale(2, RoundingMode.HALF_UP)
-            xs[i].balance += a2d.toDouble()
+        }
+    }
+
+    fun updateBalance(xs: List<TimeDeposit>) {
+        for (deposit in xs) {
+            // A plan type without a policy earns 0% (legacy: no matching branch); matching is exact and case-sensitive.
+            val interest = policiesByPlanType[deposit.planType]?.monthlyInterest(deposit) ?: 0.0
+            deposit.balance += BigDecimal(interest).setScale(2, RoundingMode.HALF_UP).toDouble()
         }
     }
 }
+
+private fun legacyPolicies(): List<InterestPolicy> =
+    listOf(BasicInterestPolicy(), StudentInterestPolicy(), PremiumInterestPolicy())
