@@ -76,7 +76,6 @@ class TimeDepositApiTest @Autowired constructor(
         )
     }
 
-    // Not idempotent by design (HANDOFF assumption 15): each call is one more month.
     @Test
     fun `every POST applies one more month of interest`() {
         jdbcClient.sql("INSERT INTO time_deposits (id, plan_type, days, balance) VALUES (1, 'basic', 31, ?)")
@@ -86,7 +85,6 @@ class TimeDepositApiTest @Autowired constructor(
         updateAllBalances()
         updateAllBalances()
 
-        // The calculator alone gives 1001.6600000000001; the stored balance has two decimal places.
         assertListedDeposits("""[{"id":1,"planType":"basic","balance":1001.66,"days":31,"withdrawals":[]}]""")
     }
 
