@@ -13,8 +13,11 @@ import java.time.LocalDate
 @Repository
 class JdbcTimeDepositRepository(private val jdbcClient: JdbcClient) : TimeDepositRepository {
 
+    // FOR UPDATE: a concurrent update-all run waits for this batch to commit and then reads the new balance,
+    // so two overlapping runs apply two months instead of losing one.
     override fun findBatchAfter(lastId: Int, limit: Int): List<TimeDeposit> =
-        jdbcClient.sql("SELECT id, plan_type, days, balance FROM time_deposits WHERE id > ? ORDER BY id LIMIT ?")
+        jdbcClient
+            .sql("SELECT id, plan_type, days, balance FROM time_deposits WHERE id > ? ORDER BY id LIMIT ? FOR UPDATE")
             .params(lastId, limit)
             .query { rs, _ ->
                 TimeDeposit(

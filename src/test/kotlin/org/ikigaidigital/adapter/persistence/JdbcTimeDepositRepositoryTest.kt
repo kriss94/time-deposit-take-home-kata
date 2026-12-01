@@ -10,15 +10,20 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
+import org.springframework.dao.DataAccessException
 import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.transaction.support.TransactionTemplate
 import java.math.BigDecimal
+import java.sql.SQLException
 import java.time.LocalDate
+import java.util.concurrent.CompletableFuture
 
 @SpringBootTest(properties = ["spring.flyway.locations=classpath:db/migration"])
 @Import(TestcontainersConfiguration::class)
 class JdbcTimeDepositRepositoryTest @Autowired constructor(
     private val repository: JdbcTimeDepositRepository,
     private val jdbcClient: JdbcClient,
+    private val transactions: TransactionTemplate,
 ) {
 
     @BeforeEach
@@ -39,6 +44,20 @@ class JdbcTimeDepositRepositoryTest @Autowired constructor(
         )
         assertThat(repository.findBatchAfter(7, 10).map { it.id }).containsExactly(8, 20)
         assertThat(repository.findBatchAfter(20, 10)).isEmpty()
+    }
+
+    // Two overlapping update-all runs must not both read the same old balance (lost month of interest).
+    @Test
+    fun `findBatchAfter locks the deposits of the batch against concurrent writes until its transaction ends`() {
+        insertDeposit(1, "basic", 31, "1000.00")
+        insertDeposit(2, "basic", 31, "1000.00")
+
+        val writes = transactions.execute {
+            repository.findBatchAfter(Int.MIN_VALUE, 1)
+            listOf(1, 2).associateWith { id -> CompletableFuture.supplyAsync { concurrentWriteFailure(id) }.get() }
+        }
+
+        assertThat(writes).isEqualTo(mapOf(1 to LOCK_NOT_AVAILABLE, 2 to null))
     }
 
     @Test
@@ -115,6 +134,22 @@ class JdbcTimeDepositRepositoryTest @Autowired constructor(
                 ),
             ),
         )
+    }
+
+    // Runs on another thread, so in its own transaction; returns the SQL state of the failure, or null on success.
+    private fun concurrentWriteFailure(id: Int): String? = try {
+        transactions.execute {
+            jdbcClient.sql("SET LOCAL lock_timeout = '200ms'").update()
+            jdbcClient.sql("UPDATE time_deposits SET balance = 0 WHERE id = ?").param(id).update()
+        }
+        null
+    } catch (e: DataAccessException) {
+        (e.cause as? SQLException)?.sqlState
+    }
+
+    private companion object {
+        // PostgreSQL lock_not_available; Spring 7.1 leaves it uncategorized, so the SQL state is checked instead.
+        const val LOCK_NOT_AVAILABLE = "55P03"
     }
 
     private fun insertDeposit(id: Int, planType: String, days: Int, balance: String) {
