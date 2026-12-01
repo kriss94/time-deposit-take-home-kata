@@ -4,6 +4,12 @@ spring:
   flyway:
     locations: classpath:db/migration,classpath:db/seed
 
+springdoc:
+  open-api:
+    info:
+      title: XA Bank Time Deposit API
+      version: 1.0.0
+
 time-deposit:
   balance-update:
     batch-size: 500

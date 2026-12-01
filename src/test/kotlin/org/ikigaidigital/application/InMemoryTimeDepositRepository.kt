@@ -23,5 +23,7 @@ class InMemoryTimeDepositRepository(deposits: List<TimeDeposit>) : TimeDepositRe
     }
 
     override fun findAllWithWithdrawals(): List<TimeDepositWithWithdrawals> =
-        throw UnsupportedOperationException("Not needed by UpdateAllBalancesService")
+        throw UnsupportedOperationException(
+            "Not implemented: ListTimeDepositsService only delegates and is covered by TimeDepositApiTest",
+        )
 }

@@ -7,8 +7,8 @@ import org.springframework.transaction.support.TransactionOperations
 
 /**
  * Applies one month of interest to every deposit, in keyset batches with one transaction per batch.
- * Known limitations: a failure mid-run leaves earlier batches updated (a re-run applies their interest again),
- * and only one run at a time is assumed (e.g. a monthly scheduler).
+ * Known limitation: a failure mid-run leaves earlier batches updated (a re-run applies their interest again).
+ * Overlapping runs are safe: the batch read locks its rows, so each run applies one month on top of the other.
  */
 @Service
 class UpdateAllBalancesService(
@@ -24,6 +24,7 @@ class UpdateAllBalancesService(
     fun updateAll() {
         var lastId = Int.MIN_VALUE
         do {
+            // Read, calculate and write must share this transaction: it holds the batch's row locks.
             val batch = transactions.execute {
                 repository.findBatchAfter(lastId, batchSize).also {
                     calculator.updateBalance(it)
