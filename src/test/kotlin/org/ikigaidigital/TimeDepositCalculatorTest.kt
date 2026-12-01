@@ -167,7 +167,6 @@ class TimeDepositCalculatorTest {
         assertThat(deposit.balance).isEqualTo(100.01)
     }
 
-    // "basic" on purpose: a custom list replaces the legacy policies instead of being merged with them.
     @Test
     fun `a plan type without a registered policy earns no interest when custom policies are passed`() {
         val corporate = object : InterestPolicy {

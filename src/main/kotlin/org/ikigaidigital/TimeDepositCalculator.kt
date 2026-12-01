@@ -18,7 +18,6 @@ class TimeDepositCalculator(policies: List<InterestPolicy> = legacyPolicies()) {
 
     fun updateBalance(xs: List<TimeDeposit>) {
         for (deposit in xs) {
-            // A plan type without a policy earns 0% (legacy: no matching branch); matching is exact and case-sensitive.
             val interest = policiesByPlanType[deposit.planType]?.monthlyInterest(deposit) ?: 0.0
             deposit.balance += BigDecimal(interest).setScale(2, RoundingMode.HALF_UP).toDouble()
         }
