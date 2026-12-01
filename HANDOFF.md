@@ -27,8 +27,9 @@ Concise working log. Read at the start of every task (see [AGENTS.md](AGENTS.md)
     - Update all: keyset batches + `batchUpdate`, transaction per batch; GET: two queries, no pagination.
     - PostgreSQL + Flyway + `JdbcClient`/`JdbcTemplate`; local DB via `compose.yaml`; seed in a separate `db/seed` location; code-first springdoc; no inbound port interfaces.
 11. Characterization tests assert exact `Double` values (no tolerance) and treat the legacy code as the truth; case 18 (basic 150.00, interest exactly 0.125 → 150.13) added to PLAN.md §2 because a `HALF_UP` → `HALF_EVEN` mutant survived cases 1–17.
-12. All three existing policies call `NoInterestPeriod`; premium also keeps its own `days > 45` — redundant for premium today, kept deliberately because README states the 30-day rule for every existing plan (comment in `PremiumInterestPolicy`, PLAN.md §4).
+12. All three existing policies call `NoInterestPeriod`; premium also keeps its own `days > 45` — redundant for premium today, kept deliberately because README states the 30-day rule for every existing plan (PLAN.md §4).
 13. `NoInterestPeriod` is an `object` with one function, not an `InterestPolicy` — the step 6 filtered scan registers only `InterestPolicy` implementations. Duplicate plan types in the calculator's list fail fast with `require` (`IllegalArgumentException` naming the plan type) instead of `associateBy` silently keeping the last one. A custom list replaces `legacyPolicies()`, it is not merged with it.
+14. No explanatory comments in the step 5 code (human decision): the assumptions behind the policies and the calculator (30-day rule, 365-day student year, unknown plan 0%, redundant premium 30-day check) are recorded here and in PLAN.md §2/§4 instead. This departs from README's "justify assumptions in code comments".
 
 ## Assumptions
 

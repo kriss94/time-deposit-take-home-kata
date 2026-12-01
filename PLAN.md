@@ -22,7 +22,7 @@ Decisions here were approved by the human on 2026-12-01; changing one requires a
 | Hexagonal architecture | Domain / application / adapters / config packages | Section 3 | change-reviewer |
 | Testcontainers | PostgreSQL container via `@ServiceConnection` | `src/test/.../TestcontainersConfiguration` | Persistence + E2E tests |
 | Invalid input handling not required | Not built | — | — |
-| Ambiguities justified in code comments | Short comments at the affected code + HANDOFF assumptions | Policies, calculator, adapters | change-reviewer |
+| Ambiguities justified in code comments | HANDOFF assumptions and decisions; no comments in the interest code (HANDOFF decision 14) | HANDOFF.md, PLAN.md §2/§4 | change-reviewer |
 | How to trigger endpoints via Swagger; AI usage docs | Appended README sections, `docs/ai/` | Step 8 | Manual check |
 
 ## 2. Legacy behaviour
