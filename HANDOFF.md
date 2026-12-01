@@ -4,8 +4,8 @@ Concise working log. Read at the start of every task (see [AGENTS.md](AGENTS.md)
 
 ## Current state
 
-- **Done:** Kotlin-only repo at root, Spring Boot 4.2 skeleton with springdoc-openapi, Maven Wrapper + enforcer, CI/CodeQL/dependency review/Dependabot, AI agent setup (this task).
-- **Next task:** implementation plan (`PLAN.md`).
+- **Done:** Kotlin-only repo at root, Spring Boot 4.2 skeleton with springdoc-openapi, Maven Wrapper + enforcer, CI/CodeQL/dependency review/Dependabot, AI agent setup, implementation plan ([PLAN.md](PLAN.md)).
+- **Next task:** `feat/characterization-tests` ([PLAN.md §2](PLAN.md#2-legacy-behaviour), §10 step 4).
 - **Blockers:** none.
 
 ## Decisions
@@ -19,30 +19,38 @@ Concise working log. Read at the start of every task (see [AGENTS.md](AGENTS.md)
 7. CI pipeline, CodeQL, dependency review, Dependabot, CODEOWNERS, PR template — safety net for AI-generated changes and visible DevOps hygiene.
 8. AI agent rules in `AGENTS.md`, working log in `HANDOFF.md`, prompts stored verbatim in `docs/ai/prompts/`; `CLAUDE.md` imports `AGENTS.md` — tool-agnostic rules, Claude Code reads `CLAUDE.md` natively but not `AGENTS.md`.
 9. Read-only `change-reviewer` subagent (`.claude/agents/change-reviewer.md`) run at the end of each task — catches kata-constraint and `AGENTS.md` violations before the human reviews and commits; no Edit/Write tools and instructed to use Bash only for read-only git and `./mvnw -B verify` (prompt-enforced), so it reports instead of "fixing" things unreviewed.
+10. Implementation plan approved; full list with reasons and rejected alternatives in [PLAN.md §8](PLAN.md#8-decisions). Highlights:
+    - Update all = `POST /time-deposits/balance-updates` → 204 (was open question 1) — not idempotent, each call = one month.
+    - `withdrawals` in GET = full list `{id, amount, date}` (was open question 2) — README names the field after the `withdrawals` table.
+    - `TimeDepositCalculator` is the production entry point delegating to one `InterestPolicy` per plan (was open question 3) — single implementation guarded by characterization tests; no-arg constructor kept.
+    - Policies registered by a filtered component scan; shared 30-day rule used by the existing policies — a new plan is one new file.
+    - Update all: keyset batches + `batchUpdate`, transaction per batch; GET: two queries, no pagination.
+    - PostgreSQL + Flyway + `JdbcClient`/`JdbcTemplate`; local DB via `compose.yaml`; seed in a separate `db/seed` location; code-first springdoc; no inbound port interfaces.
 
 ## Assumptions
 
-1. One `updateBalance` call = one month of interest (monthly rate = annual / 12, `TimeDepositCalculator.kt:13`). (to confirm)
-2. `days` is not incremented by the calculator or the update endpoint (`TimeDepositCalculator.kt` only mutates `balance`). (to confirm)
-3. Withdrawals do not affect interest; stored `balance` is already net of withdrawals. (to confirm)
-4. Unknown plan type gets 0% interest, balance unchanged (`TimeDepositCalculator.kt:11-21`, no `else`). (to confirm)
-5. Student gets no interest from day 366 — "1 year" = 365 days (`days < 366`, `TimeDepositCalculator.kt:12`). (to confirm)
-6. Premium interest starts on day 46 (`days > 45`, `TimeDepositCalculator.kt:16`). (to confirm)
-7. "No interest for the first 30 days" = interest from day 31 (`days > 30`, `TimeDepositCalculator.kt:10`). (to confirm)
-8. Money is `Double` in `TimeDeposit` but Decimal in the DB → convert at the adapter boundary. (to confirm)
-9. Swagger/OpenAPI paths are not counted as business endpoints (README "exactly two API endpoints"). (to confirm)
-10. Plan types are case-sensitive lowercase strings `basic` / `student` / `premium`, stored as-is in `planType` (`TimeDepositCalculator.kt:11,15,19`). (to confirm)
-11. Rounding must reproduce the legacy arithmetic exactly: interest computed in `Double`, then `BigDecimal(double).setScale(2, HALF_UP)` (`TimeDepositCalculator.kt:23`) — not a "pure" BigDecimal calculation, which could differ by a cent on edge values. (to confirm)
-12. GET response includes `withdrawals`, but `TimeDeposit` has no such field (`TimeDeposit.kt`, README GET schema) → use a separate response model; do not add fields to `TimeDeposit` (would break its data-class constructor/`copy`/`componentN`). (to confirm)
-13. DB is seeded with sample deposits and withdrawals via Flyway — there is no create endpoint and only two endpoints are allowed. (to confirm)
-14. README table/column names (`timeDeposits`, `planType`, `timeDepositId`) are logical names; physical naming (quoted camelCase vs snake_case) is an implementation choice. (to confirm)
-15. Calling the update endpoint twice applies two months of interest — no idempotency guard (not in requirements). (to confirm)
+Checked against the code while planning ([PLAN.md §2](PLAN.md#2-legacy-behaviour)); where code and README wording differ, the code wins.
+
+1. One `updateBalance` call = one month of interest (annual rate / 12, `TimeDepositCalculator.kt:13`).
+2. `days` is never incremented (calculator and update endpoint only change `balance`) — updates never move a deposit across a threshold.
+3. Withdrawals do not affect interest; stored `balance` is already net of withdrawals; update-all does not read withdrawals.
+4. Unknown plan type gets 0% interest, balance unchanged (no `else`, `TimeDepositCalculator.kt:11-21`).
+5. Student earns interest on days 31–365, none from day 366 (`days < 366`).
+6. Premium interest starts on day 46 (`days > 45`).
+7. No interest for days ≤ 30 (`days > 30`); README limits the rule to "existing" plans, so a future plan may opt out.
+8. Money is `Double` in `TimeDeposit` and `NUMERIC(19,2)` in the DB; conversion only in adapters: `BigDecimal.valueOf(d).setScale(2, HALF_UP)` on write and in JSON (the in-memory balance can drift, e.g. `10.139999999999999`), `toDouble()` on read.
+9. Swagger/OpenAPI paths are not business endpoints; a contract test asserts exactly two business paths.
+10. Plan types are case-sensitive strings (`basic` / `student` / `premium`); no DB `CHECK` on `plan_type`.
+11. Rounding reproduces the legacy arithmetic exactly: interest as `balance * rate / 12` in `Double` (this order), then `BigDecimal(double).setScale(2, HALF_UP)`. A pure BigDecimal or reordered calculation differs by a cent (basic 18.00: legacy 0.01, pure 0.02).
+12. GET uses separate response DTOs; `TimeDeposit` gets no new fields.
+13. Sample data is seeded by Flyway from `db/seed` (no create endpoint allowed); tests disable it and insert their own data.
+14. Physical names are snake_case (`time_deposits`, `plan_type`, `time_deposit_id`); README names are logical.
+15. Calling update-all twice applies two months of interest — no idempotency guard; a re-run after a mid-run failure double-applies interest to already committed batches.
+16. One update-all run at a time (e.g. a monthly scheduler) — no concurrency guard.
 
 ## Open questions
 
-1. HTTP method and path for "update all balances" (e.g. `POST /time-deposits/balance-updates` vs `PUT`/`PATCH`) — decide in `PLAN.md`.
-2. Shape of `withdrawals` in the GET response: full list (`id`, `amount`, `date`) or a count/sum? README lists only the field name.
-3. Should `TimeDepositCalculator` remain the entry point used by the new code (delegating to the extensible design), or stay as a legacy facade only exercised by tests?
+None.
 
 ## Task log
 
@@ -51,3 +59,4 @@ Concise working log. Read at the start of every task (see [AGENTS.md](AGENTS.md)
 | 2026-12-01 | `feat/spring-boot-setup` | #1 | Kotlin-only repo at root, pom cleanup, Spring Boot 4.2 + springdoc skeleton, CVE overrides, context smoke test. |
 | 2026-12-01 | `chore/ci-and-repo-safeguards` | #2 | Maven Wrapper + enforcer, CI build & test, CodeQL, dependency review, Dependabot, CODEOWNERS, PR template. |
 | 2026-12-01 | `feat/ai-agent-setup` | #3 | `AGENTS.md`, `HANDOFF.md`, `CLAUDE.md`, AI workflow docs skeleton, prompts log; read-only `change-reviewer` subagent wired into workflow and definition of done. |
+| 2026-12-01 | `feat/implementation-plan` | — | `PLAN.md`: traceability, characterization cases, architecture, extensibility, scalability, API, persistence, tests, delivery steps 4–9; open questions 1–3 resolved; assumptions confirmed. |
