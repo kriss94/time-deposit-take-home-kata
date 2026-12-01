@@ -1,6 +1,8 @@
 package org.ikigaidigital
 
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.ikigaidigital.domain.interest.InterestPolicy
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
@@ -150,6 +152,44 @@ class TimeDepositCalculatorTest {
 
         calculator.updateBalance(listOf(deposit))
         assertThat(deposit.balance).isEqualTo(1001.6600000000001)
+    }
+
+    @Test
+    fun `a custom policy is applied to its plan type and its raw interest is rounded to cents by the calculator`() {
+        val corporate = object : InterestPolicy {
+            override val planType = "corporate"
+            override fun monthlyInterest(deposit: TimeDeposit) = 0.005
+        }
+        val deposit = TimeDeposit(1, "corporate", 100.00, 10)
+
+        TimeDepositCalculator(listOf(corporate)).updateBalance(listOf(deposit))
+
+        assertThat(deposit.balance).isEqualTo(100.01)
+    }
+
+    @Test
+    fun `a plan type without a registered policy earns no interest when custom policies are passed`() {
+        val corporate = object : InterestPolicy {
+            override val planType = "corporate"
+            override fun monthlyInterest(deposit: TimeDeposit) = 7.5
+        }
+        val deposit = TimeDeposit(1, "basic", 1000.00, 31)
+
+        TimeDepositCalculator(listOf(corporate)).updateBalance(listOf(deposit))
+
+        assertThat(deposit.balance).isEqualTo(1000.0)
+    }
+
+    @Test
+    fun `two policies for the same plan type are rejected`() {
+        fun corporatePaying(amount: Double) = object : InterestPolicy {
+            override val planType = "corporate"
+            override fun monthlyInterest(deposit: TimeDeposit) = amount
+        }
+
+        assertThatThrownBy { TimeDepositCalculator(listOf(corporatePaying(1.0), corporatePaying(2.0))) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessageContaining("'corporate'")
     }
 
     private fun assertBalanceAfterOneUpdate(

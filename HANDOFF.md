@@ -4,8 +4,8 @@ Concise working log. Read at the start of every task (see [AGENTS.md](AGENTS.md)
 
 ## Current state
 
-- **Done:** Kotlin-only repo at root, Spring Boot 4.2 skeleton with springdoc-openapi, Maven Wrapper + enforcer, CI/CodeQL/dependency review/Dependabot, AI agent setup, implementation plan ([PLAN.md](PLAN.md)), characterization tests pinning legacy `updateBalance` (`TimeDepositCalculatorTest`, PLAN.md §2 cases 1–18).
-- **Next task:** `feat/interest-strategies` ([PLAN.md §4](PLAN.md#4-extensibility), §10 step 5).
+- **Done:** Kotlin-only repo at root, Spring Boot 4.2 skeleton with springdoc-openapi, Maven Wrapper + enforcer, CI/CodeQL/dependency review/Dependabot, AI agent setup, implementation plan ([PLAN.md](PLAN.md)), characterization tests pinning legacy `updateBalance` (`TimeDepositCalculatorTest`, PLAN.md §2 cases 1–18), interest calculation split into one `InterestPolicy` per plan in `domain.interest` with the calculator delegating to them (pure domain, no Spring wiring yet).
+- **Next task:** `feat/persistence` ([PLAN.md §5](PLAN.md#5-scalability), §7, §10 step 6) — includes `InterestPolicyConfiguration` (filtered policy scan + calculator bean). Add a test that the scanned list holds exactly `basic`, `student`, `premium`, so it cannot drift from `legacyPolicies()` unnoticed.
 - **Blockers:** none.
 
 ## Decisions
@@ -27,15 +27,18 @@ Concise working log. Read at the start of every task (see [AGENTS.md](AGENTS.md)
     - Update all: keyset batches + `batchUpdate`, transaction per batch; GET: two queries, no pagination.
     - PostgreSQL + Flyway + `JdbcClient`/`JdbcTemplate`; local DB via `compose.yaml`; seed in a separate `db/seed` location; code-first springdoc; no inbound port interfaces.
 11. Characterization tests assert exact `Double` values (no tolerance) and treat the legacy code as the truth; case 18 (basic 150.00, interest exactly 0.125 → 150.13) added to PLAN.md §2 because a `HALF_UP` → `HALF_EVEN` mutant survived cases 1–17.
+12. All three existing policies call `NoInterestPeriod`; premium also keeps its own `days > 45` — redundant for premium today, kept deliberately because README states the 30-day rule for every existing plan (PLAN.md §4).
+13. `NoInterestPeriod` is an `object` with one function, not an `InterestPolicy` — the step 6 filtered scan registers only `InterestPolicy` implementations. Duplicate plan types in the calculator's list fail fast with `require` (`IllegalArgumentException` naming the plan type) instead of `associateBy` silently keeping the last one. A custom list replaces `legacyPolicies()`, it is not merged with it.
+14. No explanatory comments in the step 5 code (human decision): the assumptions behind the policies and the calculator (30-day rule, 365-day student year, unknown plan 0%, redundant premium 30-day check) are recorded here and in PLAN.md §2/§4 instead. This departs from README's "justify assumptions in code comments".
 
 ## Assumptions
 
 Checked against the code while planning ([PLAN.md §2](PLAN.md#2-legacy-behaviour)); where code and README wording differ, the code wins.
 
-1. One `updateBalance` call = one month of interest (annual rate / 12, `TimeDepositCalculator.kt:13`). Confirmed by `TimeDepositCalculatorTest`.
+1. One `updateBalance` call = one month of interest (`balance * annualRate / 12` in each `domain.interest.*InterestPolicy`). Confirmed by `TimeDepositCalculatorTest`.
 2. `days` is never incremented (calculator and update endpoint only change `balance`) — updates never move a deposit across a threshold. Calculator part confirmed by `TimeDepositCalculatorTest`.
 3. Withdrawals do not affect interest; stored `balance` is already net of withdrawals; update-all does not read withdrawals.
-4. Unknown plan type gets 0% interest, balance unchanged (no `else`, `TimeDepositCalculator.kt:11-21`). Confirmed by `TimeDepositCalculatorTest`.
+4. Unknown plan type gets 0% interest, balance unchanged (no policy registered for it in `TimeDepositCalculator`). Confirmed by `TimeDepositCalculatorTest`.
 5. Student earns interest on days 31–365, none from day 366 (`days < 366`). Confirmed by `TimeDepositCalculatorTest`.
 6. Premium interest starts on day 46 (`days > 45`). Confirmed by `TimeDepositCalculatorTest`.
 7. No interest for days ≤ 30 (`days > 30`); README limits the rule to "existing" plans, so a future plan may opt out. Confirmed by `TimeDepositCalculatorTest`.
@@ -61,4 +64,5 @@ None.
 | 2026-12-01 | `chore/ci-and-repo-safeguards` | #2 | Maven Wrapper + enforcer, CI build & test, CodeQL, dependency review, Dependabot, CODEOWNERS, PR template. |
 | 2026-12-01 | `feat/ai-agent-setup` | #3 | `AGENTS.md`, `HANDOFF.md`, `CLAUDE.md`, AI workflow docs skeleton, prompts log; read-only `change-reviewer` subagent wired into workflow and definition of done. |
 | 2026-12-01 | `feat/implementation-plan` | #4 | `PLAN.md`: traceability, characterization cases, architecture, extensibility, scalability, API, persistence, tests, delivery steps 4–9; open questions 1–3 resolved; assumptions confirmed. |
-| 2026-12-01 | `feat/characterization-tests` | — | `TimeDepositCalculatorTest`: PLAN.md §2 cases 1–18 as parameterised groups per rule + multi-element list (distinct balances, whole-deposit compare), double call; exact `Double` asserts; boundary mutants verified to fail; case 18 pins `HALF_UP`. |
+| 2026-12-01 | `feat/characterization-tests` | #5 | `TimeDepositCalculatorTest`: PLAN.md §2 cases 1–18 as parameterised groups per rule + multi-element list (distinct balances, whole-deposit compare), double call; exact `Double` asserts; boundary mutants verified to fail; case 18 pins `HALF_UP`. |
+| 2026-12-01 | `feat/interest-strategies` | — | `InterestPolicy` + basic/student/premium policies + `NoInterestPeriod` in `domain.interest`; calculator delegates via a `planType` map, keeps legacy rounding and no-arg constructor; characterization tests unchanged and green; 3 extensibility tests (custom policy applied and centrally rounded, unregistered plan 0%, duplicate rejected); rate-precompute, no-rounding and no-duplicate-check mutants verified to fail. |

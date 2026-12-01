@@ -22,7 +22,7 @@ Decisions here were approved by the human on 2026-12-01; changing one requires a
 | Hexagonal architecture | Domain / application / adapters / config packages | Section 3 | change-reviewer |
 | Testcontainers | PostgreSQL container via `@ServiceConnection` | `src/test/.../TestcontainersConfiguration` | Persistence + E2E tests |
 | Invalid input handling not required | Not built | — | — |
-| Ambiguities justified in code comments | Short comments at the affected code + HANDOFF assumptions | Policies, calculator, adapters | change-reviewer |
+| Ambiguities justified in code comments | HANDOFF assumptions and decisions; no comments in the interest code (HANDOFF decision 14) | HANDOFF.md, PLAN.md §2/§4 | change-reviewer |
 | How to trigger endpoints via Swagger; AI usage docs | Appended README sections, `docs/ai/` | Step 8 | Manual check |
 
 ## 2. Legacy behaviour
@@ -145,17 +145,17 @@ interface InterestPolicy {
 - `TimeDepositCalculator(policies: List<InterestPolicy> = legacyPolicies())` builds `planType → policy` (`require` unique plan types — `associateBy` would silently drop a duplicate). `updateBalance` looks up the policy, unknown plan → `0.0`, then applies the legacy rounding and `balance +=`. Because the only parameter has a default, Kotlin also emits a public no-arg constructor, so `TimeDepositCalculator()` keeps working (no `@JvmOverloads` needed).
 - Two registries by design: `legacyPolicies()` (root package → `domain.interest`, an accepted small cycle caused by the fixed legacy package) serves old no-arg callers; production gets the scanned list. The E2E test covers the scanned wiring through the seed-like boundary rows of all three plans.
 - Registration: `InterestPolicyConfiguration` has `@ComponentScan(basePackageClasses = [InterestPolicy::class], useDefaultFilters = false, includeFilters = [Filter(type = ASSIGNABLE_TYPE, classes = [InterestPolicy::class])])` and `@Bean fun timeDepositCalculator(policies: List<InterestPolicy>)`. Domain classes stay annotation-free.
-- The 30-day rule lives in `NoInterestPeriod` and is called by the three existing policies — README says "for any **existing** plans", so a future plan may opt out.
+- The 30-day rule lives in `NoInterestPeriod` (a plain `object`, not an `InterestPolicy`, so the scan never registers it) and is called by the three existing policies — README says "for any **existing** plans", so a future plan may opt out. Premium calls it too and keeps its own `days > 45`: redundant today, but every existing plan states the README rule explicitly instead of relying on premium's threshold happening to cover it.
 - Rounding stays in the calculator: it is legacy behaviour common to every plan.
 
 **Adding a plan (live-coding scenario), e.g. `corporate`:**
 1. Create `domain/interest/CorporateInterestPolicy.kt` implementing `InterestPolicy` (use `NoInterestPeriod` if the rule applies).
 2. Create `CorporateInterestPolicyTest` (boundaries of the new plan, through `TimeDepositCalculator(listOf(CorporateInterestPolicy()))`).
-
-Test doubles of `InterestPolicy` must be anonymous `object : InterestPolicy` expressions inside the test method, never named classes in `org.ikigaidigital.domain.interest` — the filtered scan would register them in every Spring test context.
 3. Optionally add a seed row in a new `db/seed` file or the E2E data.
 
-No existing file changes: the scan registers the bean, Spring injects it into the calculator, the DB has no `CHECK` on `plan_type`.
+No existing file changes: the scan registers the bean, Spring injects it into the calculator, the DB has no `CHECK` on `plan_type`. `legacyPolicies()` stays the fixed legacy set for no-arg callers; the new plan reaches production through the scanned list (step 6).
+
+Test doubles of `InterestPolicy` must be anonymous `object : InterestPolicy` expressions inside the test method, never named classes in `org.ikigaidigital.domain.interest` — the filtered scan would register them in every Spring test context.
 
 ## 5. Scalability
 
@@ -279,7 +279,7 @@ No `verify()`, no mocks; tests assert balances, DB state and HTTP responses.
 | Level | Test | What it proves |
 |---|---|---|
 | Domain (pure unit) | `TimeDepositCalculatorTest` | Characterization cases 1–18 + multi-element list + double call, via the no-arg constructor |
-| Domain (pure unit) | `TimeDepositCalculatorTest` (extensibility) | An anonymous test policy passed to the constructor is applied; duplicate plan types are rejected |
+| Domain (pure unit) | `TimeDepositCalculatorTest` (extensibility) | An anonymous test policy passed to the constructor is applied and its raw interest rounded by the calculator; a custom list replaces the legacy policies (unregistered plan earns 0%); duplicate plan types are rejected |
 | Application (real domain + in-memory fake) | `UpdateAllBalancesServiceTest` | Every deposit updated exactly once with batch size 2 and 5, 4 and 0 deposits (loop termination, exact multiple, empty); uses `TransactionOperations.withoutTransaction()`, no mocks |
 | Persistence (Testcontainers) | `JdbcTimeDepositRepositoryTest` | Keyset page order/limit; balances persisted and rounded to 2 dp (case 16 → 10.14); withdrawals grouped per deposit, `[]` when none |
 | HTTP E2E (Testcontainers, random port) | `TimeDepositApiTest` | POST → 204 then GET shows boundary rows updated; GET returns nested withdrawals and the README schema |
