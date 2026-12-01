@@ -9,13 +9,13 @@ Decisions here were approved by the human on 2026-12-01; changing one requires a
 |---|---|---|---|
 | Endpoint: update balances of all deposits | `POST /time-deposits/balance-updates` → 204 | `adapter.web.TimeDepositController`, `application.UpdateAllBalancesService` | HTTP E2E test |
 | Endpoint: list all deposits with `id, planType, balance, days, withdrawals` | `GET /time-deposits` → 200, nested withdrawals list | `TimeDepositController`, `application.ListTimeDepositsService`, `adapter.web.TimeDepositResponse` | HTTP E2E test |
-| Tables `timeDeposits`, `withdrawals` | Flyway `V1`, snake_case, `NUMERIC(19,2)`, FK + index | `db/migration/V1__create_time_deposits_and_withdrawals.sql` | Testcontainers repository test |
+| Tables `timeDeposits`, `withdrawals` | Flyway `V1`, snake_case, `NUMERIC(15,2)`, FK + index | `db/migration/V1__create_time_deposit_tables.sql` | Testcontainers repository test |
 | Basic 1% / Student 3% (not after 1 year) / Premium 5% (from day 46), monthly | One `InterestPolicy` per plan, expression copied verbatim | `domain.interest.*InterestPolicy` | Characterization tests |
 | No interest for first 30 days, existing plans | Shared rule used by the three existing policies | `domain.interest.NoInterestPeriod` | Characterization tests (day 30/31) |
 | No breaking change to `TimeDeposit` | File untouched | `org.ikigaidigital.TimeDeposit` | Empty `git diff`; change-reviewer |
 | `updateBalance` signature and behaviour unchanged | Same signature, body delegates to policies, legacy rounding kept | `org.ikigaidigital.TimeDepositCalculator` | Characterization tests (written before the refactor) |
 | Extensible interest calculation / scalability (a): new plan without modifying code | New plan = one new class, picked up by component scan filter | `config.InterestPolicyConfiguration` | Calculator test with a test-only policy |
-| Scalability (b): update all in batches | Keyset pagination + `batchUpdate`, transaction per batch | `UpdateAllBalancesService`, `adapter.persistence.JdbcTimeDepositRepository` | Application test (batch size < data size), repository test |
+| Scalability (b): update all in batches | Keyset pagination + JDBC batch update, transaction per batch | `UpdateAllBalancesService`, `adapter.persistence.JdbcTimeDepositRepository` | Application test (batch size < data size), repository test |
 | No N+1 on GET | Two queries, grouping in the adapter | `JdbcTimeDepositRepository.findAllWithWithdrawals` | By design; change-reviewer |
 | Exactly two API endpoints | Only two handler methods | `TimeDepositController` | Contract test on `/v3/api-docs` |
 | OpenAPI Swagger contract | Code-first springdoc | `TimeDepositController` annotations | Contract test |
@@ -167,15 +167,15 @@ do {
     val batch = tx.execute {                    // one transaction per batch (TransactionOperations)
         val b = repo.findBatchAfter(lastId, batchSize)   // WHERE id > ? ORDER BY id LIMIT ?
         calculator.updateBalance(b)
-        repo.updateBalances(b)                  // JdbcTemplate.batchUpdate: UPDATE ... SET balance=? WHERE id=?
+        repo.updateBalances(b)                  // JdbcClient batch(): UPDATE ... SET balance=? WHERE id=?
         b
-    }!!
+    }
     if (batch.isNotEmpty()) lastId = batch.last().id
 } while (batch.size == batchSize)
 ```
 
 - Keyset, not `OFFSET`: constant cost per page and stable under concurrent inserts.
-- `batchSize` from `time-deposit.balance-update.batch-size` (default 500).
+- `batchSize` from `time-deposit.balance-update.batch-size` (default 500 in `application.yml`), injected into the service constructor; `require(batchSize > 0)` because a zero batch size would loop forever.
 - Transaction per batch: short locks, bounded memory and undo. **Deliberate limitation:** a failure mid-run leaves earlier batches updated; re-running applies their interest again. Fix (extension): a "last interest month" column checked per row.
 - Writes are rounded at the adapter: `BigDecimal.valueOf(balance).setScale(2, HALF_UP)` (Double drift, see case 16).
 - All rows are written, including zero-interest ones — simpler; skipping them is a one-line extension.
@@ -214,33 +214,43 @@ Code-first: springdoc annotations (`@Tag`, `@Operation`, `@ApiResponse`) on `Tim
 
 ## 7. Persistence
 
-PostgreSQL + Flyway + `JdbcClient` (reads) and `JdbcTemplate.batchUpdate` (writes). Spring Data JDBC rejected (withdrawals would join the deposit aggregate and be deleted/re-inserted on every save); JPA rejected (heavy, lazy-loading N+1 traps, extra batching config).
+PostgreSQL + Flyway + `JdbcClient` for reads and writes (writes use `JdbcClient.sql(...).batch()`, new in Spring Framework 7.1, which delegates to `JdbcTemplate.batchUpdate(sql, List<Object[]>)`; the `batchUpdate(sql, collection, batchSize, setter)` overload is deprecated in 7.1). Spring Data JDBC rejected (withdrawals would join the deposit aggregate and be deleted/re-inserted on every save); JPA rejected (heavy, lazy-loading N+1 traps, extra batching config).
 
-New dependencies (versions from the Boot parent): `spring-boot-starter-jdbc`, `spring-boot-starter-flyway`, `flyway-database-postgresql`, `postgresql` (runtime), `spring-boot-docker-compose` (optional, local run), `spring-boot-testcontainers` + Testcontainers PostgreSQL module (test).
+New dependencies (versions from the Boot parent, checked against the effective POM): `spring-boot-starter-jdbc`, `spring-boot-starter-flyway`, `org.flywaydb:flyway-database-postgresql`, `org.postgresql:postgresql` (runtime), `spring-boot-docker-compose` (runtime, optional, local run), `spring-boot-testcontainers` + `org.testcontainers:testcontainers-postgresql` (test; Testcontainers 2.x artifact name, class `org.testcontainers.postgresql.PostgreSQLContainer`).
 
-Local run: `compose.yaml` at repo root (PostgreSQL); `./mvnw spring-boot:run` starts it automatically. Docker compose support is skipped in tests by default; tests use Testcontainers.
+Local run: `compose.yaml` at repo root (`postgres:18.1-alpine`, random host port); `./mvnw spring-boot:run` starts it automatically. Docker compose support is skipped in tests by default; tests use Testcontainers with the same image tag.
 
-`db/migration/V1__create_time_deposits_and_withdrawals.sql`:
+Outbound port `application.TimeDepositRepository`:
+
+```kotlin
+fun findBatchAfter(lastId: Int, limit: Int): List<TimeDeposit>    // WHERE id > ? ORDER BY id LIMIT ?
+fun updateBalances(deposits: List<TimeDeposit>)                   // balance only; days, plan_type, withdrawals never written
+fun findAllWithWithdrawals(): List<TimeDepositWithWithdrawals>    // ordered by deposit id
+```
+
+Read model in `domain`: `TimeDepositWithWithdrawals(id: Int, planType: String, balance: BigDecimal, days: Int, withdrawals: List<Withdrawal>)` and `Withdrawal(id: Int, amount: BigDecimal, date: LocalDate)`. Money in the read model is `BigDecimal` straight from `NUMERIC`, so the GET response never shows Double drift; `Double` exists only on `TimeDeposit` for the calculation.
+
+`db/migration/V1__create_time_deposit_tables.sql`:
 
 ```sql
 CREATE TABLE time_deposits (
     id        INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
     plan_type VARCHAR(50)    NOT NULL, -- no CHECK: unknown plans are valid (0%), new plans need no migration
     days      INTEGER        NOT NULL,
-    balance   NUMERIC(19, 2) NOT NULL
+    balance   NUMERIC(15, 2) NOT NULL  -- 15 digits: every value round-trips exactly through the legacy Double balance
 );
 
 CREATE TABLE withdrawals (
     id              INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
     time_deposit_id INTEGER        NOT NULL REFERENCES time_deposits (id),
-    amount          NUMERIC(19, 2) NOT NULL,
+    amount          NUMERIC(15, 2) NOT NULL,
     date            DATE           NOT NULL
 );
 
 CREATE INDEX idx_withdrawals_time_deposit_id ON withdrawals (time_deposit_id);
 ```
 
-Seed data: `db/seed/R__seed_sample_data.sql` — a separate Flyway location enabled in `application.yml` (`spring.flyway.locations: classpath:db/migration,classpath:db/seed`) and disabled in tests, which insert their own data. Repeatable migration, so it never collides with schema version numbers; `ON CONFLICT (id) DO NOTHING` keeps it safe to re-apply, which also means editing an existing row has no effect on an existing DB (reset with `docker compose down -v`). Explicit ids do not advance identity sequences, so the file ends with `SELECT setval(pg_get_serial_sequence('time_deposits', 'id'), (SELECT max(id) FROM time_deposits));` and the same for `withdrawals`.
+Seed data: `db/seed/R__seed_sample_data.sql` — a separate Flyway location enabled in `application.yml` (`spring.flyway.locations: classpath:db/migration,classpath:db/seed`); the repository test disables it and inserts its own data, the smoke and seed tests keep it on. Repeatable migration, so it never collides with schema version numbers; `ON CONFLICT (id) DO NOTHING` keeps it safe to re-apply, which also means editing an existing row has no effect on an existing DB (reset with `docker compose down -v`). Explicit ids do not advance identity sequences, so the file ends with `SELECT setval(pg_get_serial_sequence('time_deposits', 'id'), (SELECT max(id) FROM time_deposits));` and the same for `withdrawals`. The seed lists today's columns explicitly and Flyway re-applies a repeatable migration whenever its checksum changes (after any pending versioned migrations): a later migration that adds a `NOT NULL` column without a default must update this file in the same change, or the next re-run fails at startup. The seed location is on by default in every environment — a kata assumption so `./mvnw spring-boot:run` shows data (human decision after `/code-review`, step 6); a real deployment would enable it only in a local profile.
 
 | id | plan | days | balance | Purpose (after one POST) |
 |---|---|---|---|---|
@@ -262,10 +272,10 @@ Withdrawals: (1, deposit 2, 100.00, 2026-10-15), (2, deposit 2, 50.00, 2026-11-0
 3. **`TimeDepositCalculator` is the production entry point delegating to policies.** One implementation, guarded by the characterization tests. Rejected: legacy facade only used by tests (two copies of the rules, tests pin dead code).
 4. **Policy registration via filtered component scan.** New plan = new file; domain stays Spring-free. Rejected: `@Component` on policies (Spring in domain), one `@Bean` per plan (edit config for each plan).
 5. **30-day rule in the existing policies via a shared function.** README limits it to "existing" plans. Rejected: central check in the calculator (forces it on future plans).
-6. **Keyset batches, `batchUpdate`, transaction per batch.** Scales with bounded memory and short locks; partial-failure risk documented. Rejected: single transaction (long table lock), single SQL UPDATE (bypasses domain).
+6. **Keyset batches, JDBC batch update, transaction per batch.** Scales with bounded memory and short locks; partial-failure risk documented. Rejected: single transaction (long table lock), single SQL UPDATE (bypasses domain).
 7. **GET with two queries, no pagination.** No N+1; README says "all". Rejected: JOIN folding (harder to read), pagination (not requested).
-8. **PostgreSQL + Flyway + JdbcClient/JdbcTemplate.** Simplest option with explicit SQL and native batching. Rejected: Spring Data JDBC, JPA (see section 7).
-9. **snake_case names, `NUMERIC(19,2)`, identity ids, FK index, no `CHECK` on plan type.** Unquoted Postgres convention; exact money; index serves the withdrawals query.
+8. **PostgreSQL + Flyway + JdbcClient.** Simplest option with explicit SQL and native batching. Rejected: Spring Data JDBC, JPA (see section 7).
+9. **snake_case names, `NUMERIC(15,2)`, identity ids, FK index, no `CHECK` on plan type.** Unquoted Postgres convention; exact money, limited to 15 significant digits so a balance survives the round trip through the legacy `Double` (19 digits would silently lose cents above ~9e13; with 15, an overflow fails loudly); index serves the withdrawals query.
 10. **Local DB via `compose.yaml` + `spring-boot-docker-compose`.** `./mvnw spring-boot:run` keeps working. Rejected: `spring-boot:test-run` (changes the run command).
 11. **Seed in a separate `db/seed` location.** Schema and demo data separated; tests control their data. Rejected: `V2__seed.sql` (tests must work around demo rows).
 12. **Code-first OpenAPI (springdoc).** Already a dependency, least ceremony for two endpoints. Rejected: contract-first with a generator (plugin + generated code to defend).
@@ -280,13 +290,15 @@ No `verify()`, no mocks; tests assert balances, DB state and HTTP responses.
 |---|---|---|
 | Domain (pure unit) | `TimeDepositCalculatorTest` | Characterization cases 1–18 + multi-element list + double call, via the no-arg constructor |
 | Domain (pure unit) | `TimeDepositCalculatorTest` (extensibility) | An anonymous test policy passed to the constructor is applied and its raw interest rounded by the calculator; a custom list replaces the legacy policies (unregistered plan earns 0%); duplicate plan types are rejected |
-| Application (real domain + in-memory fake) | `UpdateAllBalancesServiceTest` | Every deposit updated exactly once with batch size 2 and 5, 4 and 0 deposits (loop termination, exact multiple, empty); uses `TransactionOperations.withoutTransaction()`, no mocks |
-| Persistence (Testcontainers) | `JdbcTimeDepositRepositoryTest` | Keyset page order/limit; balances persisted and rounded to 2 dp (case 16 → 10.14); withdrawals grouped per deposit, `[]` when none |
+| Application (real domain + in-memory fake) | `UpdateAllBalancesServiceTest` | Every one of 4 deposits (non-contiguous ids 3, 7, 8, 20) gets exactly one month of interest with batch size 2, 3, 4, 5 (several batches, partial last batch, exact multiple, one partial batch); 0 deposits; batch size must be positive; the fake hands out copies so only `updateBalances` persists. Uses `TransactionOperations.withoutTransaction()`, no mocks; `@Timeout` turns a non-terminating loop into a failure |
+| Config (Spring, no DB) | `InterestPolicyConfigurationTest` | The filtered scan registers exactly `basic`, `student`, `premium` (cannot drift from `legacyPolicies()`) and one calculator |
+| Persistence (Testcontainers) | `JdbcTimeDepositRepositoryTest` | Keyset page order/limit; only the balance is written, rounded to 2 dp (case 16 → 10.14), days, plan type and withdrawals untouched; withdrawals grouped per deposit, `[]` when none |
+| Integration (Testcontainers, seed on) | `SampleDataBalanceUpdateTest` | Seed loads 8 deposits + 3 withdrawals; the Spring-wired `UpdateAllBalancesService` (property override: batch size 3) gives the section 7 "after one POST" balances |
 | HTTP E2E (Testcontainers, random port) | `TimeDepositApiTest` | POST → 204 then GET shows boundary rows updated; GET returns nested withdrawals and the README schema |
 | HTTP E2E | `OpenApiContractTest` | `/v3/api-docs` has exactly `/time-deposits` (GET) and `/time-deposits/balance-updates` (POST) |
 | Smoke | `TimeDepositApplicationTest` | Context starts (now with Testcontainers DB) |
 
-Integration tests share one container (`TestcontainersConfiguration` with `@ServiceConnection`), disable the seed location and run `TRUNCATE withdrawals, time_deposits RESTART IDENTITY` before each test. Coverage measured with the IDE runner in step 4 (no plugin); guide only. Day 29 is not a separate case: the code has a single `> 30` comparison, so 30 vs 31 pins it.
+Integration tests import `TestcontainersConfiguration` (a `@Bean @ServiceConnection` container), so every test class with the same context configuration shares one cached context and one container. The repository test disables the seed location (`spring.flyway.locations=classpath:db/migration`) and runs `TRUNCATE withdrawals, time_deposits RESTART IDENTITY` before each test; the smoke test uses the default configuration (seed on); the seed test has its own context (batch size 3 property) and `@DirtiesContext`, so no other test touches the seed before it and its updated balances never reach a later test. One static container for all contexts was rejected: the contexts use different Flyway locations, so the seed applied by one context would be a missing migration for the other (Flyway's default validation rejects that; reasoned, not tried). Coverage measured with the IDE runner in step 4 (no plugin); guide only. Day 29 is not a separate case: the code has a single `> 30` comparison, so 30 vs 31 pins it.
 
 ## 10. Delivery plan
 
@@ -296,7 +308,7 @@ Order of work: requirements → analysis (this plan) → problems → tests (ste
 |---|---|---|---|---|
 | 4 | `feat/characterization-tests` | Replace placeholder test with section 2 cases | All cases green against untouched legacy code; IDE coverage of `updateBalance` = 100% branches | `test: pin legacy updateBalance behaviour with characterization tests` |
 | 5 | `feat/interest-strategies` | `InterestPolicy`, 3 policies, `NoInterestPeriod`, calculator delegates, extensibility tests | Characterization tests unchanged and green; `TimeDeposit` diff empty | `refactor: extract interest policy per plan type`; `test: cover registering a custom interest policy` |
-| 6 | `feat/persistence` | Dependencies, `compose.yaml`, V1 + seed, `TimeDepositRepository`, `Withdrawal`, read model, JDBC adapter, `UpdateAllBalancesService`, policy configuration | Repository + application tests green; app starts with `./mvnw spring-boot:run` | `build: add jdbc, flyway, postgresql and testcontainers dependencies`; `feat: add time deposit schema and sample data`; `feat: add jdbc time deposit repository`; `feat: update all balances in keyset batches` |
+| 6 | `feat/persistence` | Dependencies, `compose.yaml`, V1 + seed, `TimeDepositRepository`, `Withdrawal`, read model, JDBC adapter, `UpdateAllBalancesService`, policy configuration | Repository + application tests green; app starts with `./mvnw spring-boot:run` | `build: add jdbc, flyway, postgresql and testcontainers dependencies`; `feat: add time deposit schema and sample data`; `feat: add jdbc time deposit repository`; `feat: wire interest policies into spring context`; `feat: update all balances in keyset batches` |
 | 7 | `feat/time-deposit-api` | Controller, DTOs, `ListTimeDepositsService`, OpenAPI annotations, E2E + contract tests | Both endpoints work in Swagger UI; contract test green | `feat: add list time deposits endpoint`; `feat: add update all balances endpoint`; `test: assert api exposes exactly two business endpoints` |
 | 8 | `feat/submission-docs` | Append README sections (run, Swagger walkthrough, assumptions, AI summary); finish `docs/ai/AI_WORKFLOW.md` table | A reader can run and trigger both endpoints from README alone | `docs: add run and swagger instructions`; `docs: summarise ai-assisted development` |
 | 9 | `fix/final-review` (only if needed) | Architecture review, dead code, full change-reviewer pass over `main`, full test run | No open blockers; `./mvnw -B verify` green | `fix: …` / `refactor: …` per finding |
