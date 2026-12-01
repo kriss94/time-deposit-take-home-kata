@@ -151,9 +151,10 @@ interface InterestPolicy {
 **Adding a plan (live-coding scenario), e.g. `corporate`:**
 1. Create `domain/interest/CorporateInterestPolicy.kt` implementing `InterestPolicy` (use `NoInterestPeriod` if the rule applies).
 2. Create `CorporateInterestPolicyTest` (boundaries of the new plan, through `TimeDepositCalculator(listOf(CorporateInterestPolicy()))`).
-3. Optionally add a seed row in a new `db/seed` file or the E2E data.
+3. Add the plan type to the expected set in `InterestPolicyConfigurationTest`, which pins exactly the registered plans.
+4. Optionally add a seed row in a new `db/seed` file or the E2E data.
 
-No existing file changes: the scan registers the bean, Spring injects it into the calculator, the DB has no `CHECK` on `plan_type`. `legacyPolicies()` stays the fixed legacy set for no-arg callers; the new plan reaches production through the scanned list (step 6).
+No existing production file changes: the scan registers the bean, Spring injects it into the calculator, the DB has no `CHECK` on `plan_type`. The only existing file that changes is `InterestPolicyConfigurationTest` (step 3), on purpose, so a policy cannot be registered or dropped unnoticed. `legacyPolicies()` stays the fixed legacy set for no-arg callers; the new plan reaches production through the scanned list (step 6). `legacyPolicies()` stays the fixed legacy set for no-arg callers; the new plan reaches production through the scanned list (step 6).
 
 Test doubles of `InterestPolicy` must be anonymous `object : InterestPolicy` expressions inside the test method, never named classes in `org.ikigaidigital.domain.interest` — the filtered scan would register them in every Spring test context.
 
