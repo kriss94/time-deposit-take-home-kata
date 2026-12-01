@@ -44,7 +44,7 @@ Rules for any AI coding agent working in this repository.
 - One clear responsibility per class.
 - No abstraction without a clear benefit (no interface with a single implementation "just in case").
 - Concrete package layout is defined in `PLAN.md` — follow it.
-- Scalability hints from the recruiter, balanced against "don't over-engineer":
+- Scalability, balanced against "don't over-engineer":
   - new interest plans can be added without modifying existing code (Open/Closed),
   - "update all balances" scales to many deposits: batch processing, no loading the whole table into memory, no N+1 queries.
 

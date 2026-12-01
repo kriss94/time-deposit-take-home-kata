@@ -33,7 +33,7 @@ Documentation-only task. Create only the files listed below.
   refactoring → architecture/dependency review → dead code removal →
   final review → full test run. Tests first, behaviour over mocks, small
   steps, no over-engineering, every line must be explainable by the human.
-- Recruiter's main hint: make the solution scalable —
+- Make the solution scalable —
   (a) new interest plans can be added without modifying existing code
   (Open/Closed), (b) "update all balances" works for a large number of
   deposits (batch processing, no loading the whole table into memory,
