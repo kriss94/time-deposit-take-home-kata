@@ -22,8 +22,20 @@
         <java.version>17</java.version>
         <kotlin.code.style>official</kotlin.code.style>
         <springdoc-openapi.version>3.2.1</springdoc-openapi.version>
+        <objenesis.version>3.6</objenesis.version>
+        <tomcat.version>11.0.29</tomcat.version>
+        <org-json.version>20260814</org-json.version>
     </properties>
 
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.objenesis</groupId>
+                <artifactId>objenesis</artifactId>
+                <version>${objenesis.version}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
 
     <dependencies>
         <dependency>
@@ -51,6 +63,18 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+            <exclusions>
+                <exclusion>
+                    <groupId>com.vaadin.external.google</groupId>
+                    <artifactId>android-json</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>org.json</groupId>
+            <artifactId>json</artifactId>
+            <version>${org-json.version}</version>
             <scope>test</scope>
         </dependency>
     </dependencies>
