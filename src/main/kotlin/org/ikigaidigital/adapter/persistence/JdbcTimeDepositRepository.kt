@@ -32,6 +32,7 @@ class JdbcTimeDepositRepository(private val jdbcClient: JdbcClient) : TimeDeposi
     override fun updateBalances(deposits: List<TimeDeposit>) {
         val batch = jdbcClient.sql("UPDATE time_deposits SET balance = ? WHERE id = ?").batch()
         for (deposit in deposits) {
+            // ASSUMPTIONS.md A14: money is stored with exactly two decimals
             // valueOf takes the Double's shortest decimal form, so drift like 10.139999999999999 stores as 10.14;
             // the domain keeps BigDecimal(double) because the legacy interest rounding depends on the exact binary value.
             batch.entry(listOf(BigDecimal.valueOf(deposit.balance).setScale(2, RoundingMode.HALF_UP), deposit.id))

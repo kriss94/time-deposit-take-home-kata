@@ -18,7 +18,9 @@ class TimeDepositCalculator(policies: List<InterestPolicy> = legacyPolicies()) {
 
     fun updateBalance(xs: List<TimeDeposit>) {
         for (deposit in xs) {
+            // ASSUMPTIONS.md A11: an unknown or differently cased plan type earns 0%
             val interest = policiesByPlanType[deposit.planType]?.monthlyInterest(deposit) ?: 0.0
+            // ASSUMPTIONS.md A13: legacy rounding is reproduced exactly
             deposit.balance += BigDecimal(interest).setScale(2, RoundingMode.HALF_UP).toDouble()
         }
     }
