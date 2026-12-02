@@ -13,8 +13,6 @@ import java.time.LocalDate
 @Repository
 class JdbcTimeDepositRepository(private val jdbcClient: JdbcClient) : TimeDepositRepository {
 
-    // FOR UPDATE: a concurrent update-all run waits for this batch to commit and then reads the new balance,
-    // so two overlapping runs apply two months instead of losing one.
     override fun findBatchAfter(lastId: Int, limit: Int): List<TimeDeposit> =
         jdbcClient
             .sql("SELECT id, plan_type, days, balance FROM time_deposits WHERE id > ? ORDER BY id LIMIT ? FOR UPDATE")
@@ -32,8 +30,6 @@ class JdbcTimeDepositRepository(private val jdbcClient: JdbcClient) : TimeDeposi
     override fun updateBalances(deposits: List<TimeDeposit>) {
         val batch = jdbcClient.sql("UPDATE time_deposits SET balance = ? WHERE id = ?").batch()
         for (deposit in deposits) {
-            // valueOf takes the Double's shortest decimal form, so drift like 10.139999999999999 stores as 10.14;
-            // the domain keeps BigDecimal(double) because the legacy interest rounding depends on the exact binary value.
             batch.entry(listOf(BigDecimal.valueOf(deposit.balance).setScale(2, RoundingMode.HALF_UP), deposit.id))
         }
         batch.update()

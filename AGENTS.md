@@ -6,7 +6,7 @@ Rules for any AI coding agent working in this repository.
 
 - Take-home recruitment kata: "XA Bank Time Deposit" refactoring.
 - Requirements: [README.md](README.md) — the single source of truth; read it fully.
-- Current state, decisions, assumptions: [HANDOFF.md](HANDOFF.md). Implementation plan: `PLAN.md` (once it exists).
+- Current state, decisions: [HANDOFF.md](HANDOFF.md). Assumptions: [ASSUMPTIONS.md](ASSUMPTIONS.md). Implementation plan: [PLAN.md](PLAN.md). AI setup: [AI_USAGE.md](AI_USAGE.md).
 - Stack: Kotlin (managed by the Spring Boot parent), Spring Boot 4.2, springdoc-openapi, Maven Wrapper, Java 17+.
 - Legacy code to preserve: `org.ikigaidigital.TimeDeposit` and `org.ikigaidigital.TimeDepositCalculator`.
 - Goal: two REST endpoints over a database, extensible interest calculation, no behaviour change.
@@ -47,10 +47,12 @@ Rules for any AI coding agent working in this repository.
 - Scalability, balanced against "don't over-engineer":
   - new interest plans can be added without modifying existing code (Open/Closed),
   - "update all balances" scales to many deposits: batch processing, no loading the whole table into memory, no N+1 queries.
+- For every non-idempotent write path, check what two overlapping calls do (lost update) and pin the answer in a test.
+- For every money round trip `Double` ↔ DB, check that the column precision keeps every cent.
 
 ## Workflow
 
-- Before coding read `AGENTS.md`, `HANDOFF.md` and `PLAN.md` (if present).
+- Before coding read `AGENTS.md`, `HANDOFF.md`, `PLAN.md` and `ASSUMPTIONS.md`.
 - One task = one branch, created by the human:
   - `feat/<short-name>` — planned tasks,
   - `fix/<short-name>` — bugs found in merged work,
@@ -58,8 +60,10 @@ Rules for any AI coding agent working in this repository.
 - Commit messages: Conventional Commits (`feat`, `fix`, `test`, `refactor`, `build`, `ci`, `docs`, `chore`).
 - Small steps; run relevant tests after every change and `./mvnw -B verify` at the end of each task (CI runs the same command).
 - If something is ambiguous, **STOP and ask** the human instead of assuming.
-  Agreed assumptions go to `HANDOFF.md` and, where relevant, to a short code comment (README asks to justify assumptions in code comments).
+  Agreed assumptions go to `ASSUMPTIONS.md` (stable ID, Unclear / Assumed / Why, Pinned by). No comments in production code (`src/main`), human decision (HANDOFF decision 32), except the two column comments in the already applied `V1` migration (decision 33): `ASSUMPTIONS.md` is where assumptions are justified.
 - Do not add dependencies without stating why; prefer versions managed by the Spring Boot parent.
+- Treat compiler and deprecation warnings in the `./mvnw -B verify` output as findings. If a prompt asks for a deprecated API, stop and report it instead of following the prompt.
+- Before reporting, verify every claim you wrote in the docs against the code, and every relative link and anchor with a script.
 - At the end of each task run the `change-reviewer` subagent ([.claude/agents/change-reviewer.md](.claude/agents/change-reviewer.md)), fix all blockers, and include its findings — and what you fixed or deliberately left — in the final report.
 
 ## Git rules
@@ -88,13 +92,14 @@ Rules for any AI coding agent working in this repository.
   - unknown plan type.
 - Descriptive test names stating the business rule.
 - Every test must be able to fail on a real defect; no duplicates.
+- Prove it for each new test: apply a hand-made mutant, see the test fail, restore by hand, and report the mutant and the failing test.
 - Coverage is a guide only, not a goal.
 
 ## Code style
 
 - Idiomatic Kotlin, official code style (`kotlin.code.style=official`).
 - No dead code, no commented-out code.
-- Comments only for non-obvious decisions and assumptions.
+- No comments in production code (`src/main`); in tests, comments only for non-obvious decisions. Exception: an already applied Flyway migration is never edited, so the two column comments in `V1` stay (HANDOFF decision 33).
 
 ## Definition of done
 
@@ -107,5 +112,5 @@ Rules for any AI coding agent working in this repository.
 
 ## Handoff protocol
 
-- At the end of every task update `HANDOFF.md`: current state, new decisions, assumptions, open questions, task log row.
+- At the end of every task update `HANDOFF.md`: current state, new decisions, open questions, task log row. New or changed assumptions go to `ASSUMPTIONS.md`.
 - Keep it concise — not a diary; git history covers the details.

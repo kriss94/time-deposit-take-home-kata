@@ -1,4 +1,4 @@
-> **Solution:** see [Solution](#solution) – run instructions, Swagger walkthrough, assumptions, AI workflow.
+> **Solution:** see [Solution](#solution) (run instructions, Swagger walkthrough, design), [ASSUMPTIONS.md](ASSUMPTIONS.md) and [AI_USAGE.md](AI_USAGE.md).
 
 # Time Deposit Refactoring Kata - Take-Home Assignment
 
@@ -72,10 +72,15 @@ A junior developer implemented domain logic for a time deposit system but did no
 ### Submission Instructions
 - Provide clear instructions on how to trigger the endpoints using the Swagger contract.
 - Email the link to your public GitHub repository.
+- Include `ASSUMPTIONS.md`: some details are left out on purpose. For each one you noticed, write a line or two: what was unclear, what you assumed, and why.
+- Include `AI_USAGE.md`: what tools and setup you used and why (including custom rules or agent configuration); the brief you gave your agent, pasted as written; 3 to 5 key prompts; at least two agent corrections, how you caught each, and what you changed so it doesn't recur; and how you proved `updateBalance` behaves the same.
+- Optional: in `AI_USAGE.md`, you may add an approximate cost of this take-home (subscription or API spend, tokens if known), and the model or combination of models you'd recommend for this kind of task and why. This is optional. Leaving it out won't count against you.
+- Include tests that show your refactor did not change the existing calculator's results. Assert literal expected values; do not re-implement the calculation in the test code.
+
 
 ## Solution
 
-Kotlin, Spring Boot 4.2, PostgreSQL with Flyway, springdoc-openapi, Testcontainers. Plan and design rationale: [PLAN.md](PLAN.md). Detailed decisions and assumptions log: [HANDOFF.md](HANDOFF.md). AI setup: [docs/ai/AI_WORKFLOW.md](docs/ai/AI_WORKFLOW.md).
+Kotlin, Spring Boot 4.2, PostgreSQL with Flyway, springdoc-openapi, Testcontainers. Plan and design rationale: [PLAN.md](PLAN.md). Assumptions: [ASSUMPTIONS.md](ASSUMPTIONS.md). AI setup, prompts and how the unchanged behaviour was proved: [AI_USAGE.md](AI_USAGE.md). Decisions log: [HANDOFF.md](HANDOFF.md).
 
 ### Quick start
 
@@ -138,10 +143,12 @@ Docker must be running: the persistence and HTTP tests start PostgreSQL with Tes
 
 - **Characterization** – `TimeDepositCalculatorTest` pins legacy `updateBalance` results to the exact `Double` (18 cases: days 30/31, 45/46, 365/366, unknown and case-sensitive plan, rounding). Written before the refactor.
 - **Domain / application** – calculator extensibility in `TimeDepositCalculatorTest` (custom policy, unregistered plan, duplicate plan type), added with the refactor; `UpdateAllBalancesServiceTest` runs the real calculator over an in-memory repository with several batch sizes; `InterestPolicyConfigurationTest` pins the scanned policies.
-- **Repository (Testcontainers)** – `JdbcTimeDepositRepositoryTest`: keyset paging, row locks, only `balance` written (rounded to 2 dp), withdrawals grouped; `SampleDataBalanceUpdateTest`: the seed plus one update with batch size 3.
+- **Repository (Testcontainers)** – `JdbcTimeDepositRepositoryTest`: keyset paging, row locks, only `balance` written (stored with 2 dp), withdrawals grouped; `UpdateAllBalancesServiceTransactionTest`: a batch stays locked against overlapping runs while its interest is calculated; `SampleDataBalanceUpdateTest`: the seed plus one update with batch size 3.
 - **HTTP end-to-end** – `TimeDepositApiTest`: real HTTP on a random port; README schema, two-decimal money, ISO dates, POST → 204, one and two POSTs.
 - **Contract** – `OpenApiContractTest`: `/v3/api-docs` has exactly the two business paths; POST documents only 204.
 - **Smoke** – `TimeDepositApplicationTest`: the application context starts against a Testcontainers database.
+
+**The refactor did not change the calculator's results.** `TimeDepositCalculatorTest`, `UpdateAllBalancesServiceTest`, `SampleDataBalanceUpdateTest` and `TimeDepositApiTest` assert literal expected values (e.g. `18.01`, `1001.6600000000001`) and never re-implement the calculation. The characterization tests pass on the pre-refactor commit too: [AI_USAGE.md → section 5](AI_USAGE.md#5-how-we-proved-updatebalance-behaves-the-same) has the commands.
 
 ### Design in brief
 
@@ -182,31 +189,10 @@ No production file changes: the scan registers the policy, Spring injects it int
 
 ### Assumptions
 
-Where the README wording and the legacy code differ, the code wins. ✔ = pinned by a test. Full log: [HANDOFF.md → Assumptions](HANDOFF.md#assumptions).
-
-Interest rules
-- ✔ One `updateBalance` call (one POST) = one month of interest: `balance * annualRate / 12`.
-- ✔ No interest for days ≤ 30. The rule is applied by the three existing plans; a future plan may opt out.
-- ✔ Premium earns from day 46; student earns on days 31–365 and nothing from day 366.
-- ✔ Unknown plan type → 0%, balance unchanged. Plan types are case-sensitive (`basic`, not `Basic`).
-- ✔ `days` is never incremented, neither by the legacy calculator nor by the API.
-- Withdrawals do not affect interest: the stored balance is already net of withdrawals.
-
-Data and money
-- ✔ Legacy rounding is reproduced exactly (`Double` arithmetic, then the interest rounded `HALF_UP` to 2 dp), e.g. 18.00 → 18.01.
-- ✔ Stored balances have exactly 2 decimals. Columns are `NUMERIC(15,2)`; `Double` is used only on the legacy calculation path (`TimeDeposit`, the policies), and the persistence adapter converts it.
-- The sample-data seed is enabled by default in every environment, because there is no create endpoint; a real deployment would enable it only in a local profile.
-- Physical names are snake_case (`time_deposits`, `plan_type`); the README table names are logical.
-
-API
-- ✔ Update-all is `POST /time-deposits/balance-updates` → 204; not idempotent (two POSTs = two months).
-- ✔ `withdrawals` in GET is the full list of `{id, amount, date}`, `[]` when none, ordered by id.
-- ✔ Money in JSON has exactly two decimals (`1000.00`); dates are ISO `yyyy-MM-dd`.
-- ✔ Swagger/OpenAPI paths are tooling, not business endpoints; exactly two business endpoints exist.
-
-Scope
-- Invalid input and exception handling are not built (README: not required).
-- The interest code has no assumption comments; assumptions live in HANDOFF.md and PLAN.md (human decision, HANDOFF decision 14).
+All 24 assumptions are in [ASSUMPTIONS.md](ASSUMPTIONS.md): what was unclear, what we assumed and why, and which test pins it. The README asks for code comments; the Kotlin production code deliberately has none, and ASSUMPTIONS.md justifies each assumption instead. Only the already applied `V1` migration keeps its two column comments, because editing it would change its Flyway checksum. Where the README wording and the legacy code differ, the code wins. The main ones:
+- One POST = one `updateBalance` call = one month of interest at the annual rate ÷ 12, compounding on the current balance. The POST is not idempotent, and the caller sets the monthly cadence.
+- `days` is the deposit's age, maintained outside this service, so updates never move a deposit across a threshold. Thresholds come from the code: interest from day 31, premium from day 46, student up to day 365, with no pro-rating. Unknown or differently cased plans earn 0%.
+- Legacy `Double` rounding is kept to the cent (18.00 → 18.01). Money is stored as `NUMERIC(15,2)` and returned with two decimals.
 
 ### Out of scope
 
@@ -222,4 +208,4 @@ Scope
 
 ### AI-assisted development
 
-Claude Code, an agent working in this repository, did the implementation under the rules in [AGENTS.md](AGENTS.md), which it loads through [CLAUDE.md](CLAUDE.md). From the AI setup (PR #3) onwards, each step started with a prompt drafted with Claude in the claude.ai app and reviewed and edited by the human; those prompts are stored verbatim in [docs/ai/prompts/](docs/ai/prompts/README.md), with follow-ups (prompts for the first two PRs were not recorded). From then on the agent worked tests-first in small steps, kept [HANDOFF.md](HANDOFF.md) up to date and ran a read-only `change-reviewer` subagent ([.claude/agents/change-reviewer.md](.claude/agents/change-reviewer.md)) before proposing commits. The human created the branches, made the design decisions, reviewed every diff, committed and merged; the agent never committed or pushed. Tools, per-step contributions and the cases where the AI needed correction: [docs/ai/AI_WORKFLOW.md](docs/ai/AI_WORKFLOW.md).
+Claude Code, an agent working in this repository, did the implementation under the rules in [AGENTS.md](AGENTS.md), which it loads through [CLAUDE.md](CLAUDE.md). From the AI setup (PR #3) onwards, each step started with a prompt drafted with Claude in the claude.ai app and reviewed and edited by the human; those prompts are stored verbatim in [docs/ai/prompts/](docs/ai/prompts/README.md), with follow-ups (prompts for the first two PRs are not saved in the repo). From then on the agent worked tests-first in small steps, kept [HANDOFF.md](HANDOFF.md) up to date and ran a read-only `change-reviewer` subagent ([.claude/agents/change-reviewer.md](.claude/agents/change-reviewer.md)) before proposing commits. The human created the branches, made the design decisions, reviewed every diff, committed and merged; the agent never pushed, and it committed only the last three reviewed step 9 commits, at the human's explicit request. Tools, the brief, key prompts, agent corrections, the proof that `updateBalance` is unchanged and per-step contributions: [AI_USAGE.md](AI_USAGE.md).

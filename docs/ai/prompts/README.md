@@ -1,6 +1,6 @@
 # Prompts
 
-Every prompt given to the AI agent is stored here verbatim as `NN-short-name.md` (e.g. `01-ai-agent-setup.md`), numbered in chronological order, so the whole AI-assisted workflow can be reviewed and replayed. Prompts for the steps before the AI setup (pom upgrade, Spring Boot skeleton, CI) were not recorded; their outcome is documented in [HANDOFF.md → Decisions](../../../HANDOFF.md#decisions).
+Every prompt given to the AI agent is stored here verbatim as `NN-short-name.md` (e.g. `01-ai-agent-setup.md`), numbered in chronological order, so the whole AI-assisted workflow can be reviewed and replayed. Prompts for the steps before the AI setup (pom upgrade, Spring Boot skeleton, CI) were drafted in claude.ai but are not saved in the repo; their outcome is documented in [HANDOFF.md → Decisions](../../../HANDOFF.md#decisions).
 
 From 02 on, each file ends with a "Follow-ups" section: later messages in the same task and what came out of them (deviations, review findings, fixes).
 
@@ -14,3 +14,4 @@ From 02 on, each file ends with a "Follow-ups" section: later messages in the sa
 | 06 | [Persistence](06-persistence.md) | PostgreSQL, Flyway, JDBC adapter, keyset-batched update-all (step 6). |
 | 07 | [Time deposit API](07-time-deposit-api.md) | The two REST endpoints, OpenAPI docs, HTTP E2E and contract tests (step 7). |
 | 08 | [Submission docs](08-submission-docs.md) | README run/Swagger instructions, design, assumptions, AI workflow summary (step 8). |
+| 09 | [Final review](09-final-review.md) | Final review; `ASSUMPTIONS.md`, `AI_USAGE.md` and recurrence rules for the updated submission checklist (step 9). |

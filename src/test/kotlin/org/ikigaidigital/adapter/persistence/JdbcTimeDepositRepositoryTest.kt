@@ -60,8 +60,9 @@ class JdbcTimeDepositRepositoryTest @Autowired constructor(
         assertThat(writes).isEqualTo(mapOf(1 to LOCK_NOT_AVAILABLE, 2 to null))
     }
 
+    // Pins the stored value, not the adapter's setScale: NUMERIC(15,2) itself rounds half away from zero on write.
     @Test
-    fun `updateBalances stores only the balance, rounded to 2 decimal places`() {
+    fun `updateBalances stores only the balance, as a two-decimal value`() {
         insertDeposit(1, "premium", 46, "10.10")
         insertDeposit(2, "basic", 31, "500.00")
         insertWithdrawal(1, 1, "5.00", "2026-11-20")
