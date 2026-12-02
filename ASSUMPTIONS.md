@@ -2,7 +2,7 @@
 
 Details the README leaves open, what we assumed and why. Where the README wording and the legacy `TimeDepositCalculator` differ, the legacy code wins: the README says it "is functioning correctly" and its behaviour must not change.
 
-- IDs are stable. The README asks to justify assumptions in code comments. By the author's decision, production code has no comments, and this file is where every assumption is justified instead.
+- IDs are stable. The README asks to justify assumptions in code comments. By the author's decision, the Kotlin production code has no comments, and this file is where every assumption is justified instead. The two column comments in the already applied `V1` migration stay, because editing it would change its Flyway checksum.
 - **Pinned by** names the test that fails if the assumption stops holding. Test classes are in `src/test/kotlin/org/ikigaidigital/`.
 - Decisions and rejected alternatives: [PLAN.md §8](PLAN.md#8-decisions) and [HANDOFF.md → Decisions](HANDOFF.md#decisions).
 
@@ -103,9 +103,9 @@ Details the README leaves open, what we assumed and why. Where the README wordin
 
 ### A14 — Money is stored with exactly two decimals
 - **Unclear:** the README says "Decimal" but gives no precision, while `TimeDeposit.balance` is a `Double`.
-- **Assumed:** money columns are `NUMERIC(15,2)`. On write the adapter stores `BigDecimal.valueOf(balance).setScale(2, HALF_UP)`, so Double drift such as `10.139999999999999` is stored as `10.14`. On read it uses `getBigDecimal(...).toDouble()`. Fifteen significant digits round-trip exactly through `Double`. A larger balance fails the write instead of silently losing cents.
+- **Assumed:** money columns are `NUMERIC(15,2)`. On write the adapter stores `BigDecimal.valueOf(balance).setScale(2, HALF_UP)`, so Double drift such as `10.139999999999999` is stored as `10.14` (the `NUMERIC(15,2)` column would round it the same way). On read it uses `getBigDecimal(...).toDouble()`. Fifteen significant digits round-trip exactly through `Double`. A larger balance fails the write instead of silently losing cents.
 - **Why:** exact money in the database, with `Double` kept only on the legacy calculation path.
-- **Pinned by:** `JdbcTimeDepositRepositoryTest` – `updateBalances stores only the balance, rounded to 2 decimal places`.
+- **Pinned by:** `JdbcTimeDepositRepositoryTest` – `updateBalances stores only the balance, as a two-decimal value` (it pins the stored value, not which layer rounds it).
 
 ### A15 — Negative balances are not validated
 - **Unclear:** whether a negative balance is valid.
@@ -137,7 +137,7 @@ Details the README leaves open, what we assumed and why. Where the README wordin
 - **Unclear:** what happens if a run fails halfway through, or if two runs overlap.
 - **Assumed:** each batch commits on its own. After a mid-run failure, earlier batches keep their interest, and a re-run applies it again. Overlapping runs are not rejected: each batch read locks its rows (`FOR UPDATE`), so the second run waits and applies its month on top. No month is lost.
 - **Why:** short transactions keep the update scalable. Rejecting a run would need error-to-HTTP mapping, which is out of scope.
-- **Pinned by:** `JdbcTimeDepositRepositoryTest` – `findBatchAfter locks the deposits of the batch against concurrent writes until its transaction ends`. Partial failure is stated in the POST's OpenAPI description, not tested.
+- **Pinned by:** `JdbcTimeDepositRepositoryTest` – `findBatchAfter locks the deposits of the batch against concurrent writes until its transaction ends`; `UpdateAllBalancesServiceTransactionTest` – `a batch stays locked against overlapping runs while its interest is calculated` (a batch's read, calculation and write share one transaction). Partial failure is stated in the POST's OpenAPI description, not tested.
 
 ### A20 — `withdrawals` in GET is the full list
 - **Unclear:** whether `withdrawals` in the GET schema is a list, a count or a sum.

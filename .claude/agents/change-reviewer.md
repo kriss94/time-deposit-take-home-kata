@@ -66,7 +66,7 @@ New code uses `BigDecimal`. Two distinct rules — do not mix them up:
 - The agent's report names a hand-made mutant that fails each new test.
 
 ### Assumptions
-- Ambiguous requirements are resolved in `ASSUMPTIONS.md` (stable ID); production code carries no comments (HANDOFF decision 32).
+- Ambiguous requirements are resolved in `ASSUMPTIONS.md` (stable ID); production code carries no comments (HANDOFF decision 32), except the two column comments in the already applied `V1` migration (decision 33).
 - Every "Pinned by" in `ASSUMPTIONS.md` names an existing test that asserts it.
 
 ### Docs

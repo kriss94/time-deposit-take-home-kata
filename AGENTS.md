@@ -60,7 +60,7 @@ Rules for any AI coding agent working in this repository.
 - Commit messages: Conventional Commits (`feat`, `fix`, `test`, `refactor`, `build`, `ci`, `docs`, `chore`).
 - Small steps; run relevant tests after every change and `./mvnw -B verify` at the end of each task (CI runs the same command).
 - If something is ambiguous, **STOP and ask** the human instead of assuming.
-  Agreed assumptions go to `ASSUMPTIONS.md` (stable ID, Unclear / Assumed / Why, Pinned by). No comments in production code (`src/main`), human decision (HANDOFF decision 32): `ASSUMPTIONS.md` is where assumptions are justified.
+  Agreed assumptions go to `ASSUMPTIONS.md` (stable ID, Unclear / Assumed / Why, Pinned by). No comments in production code (`src/main`), human decision (HANDOFF decision 32), except the two column comments in the already applied `V1` migration (decision 33): `ASSUMPTIONS.md` is where assumptions are justified.
 - Do not add dependencies without stating why; prefer versions managed by the Spring Boot parent.
 - Treat compiler and deprecation warnings in the `./mvnw -B verify` output as findings. If a prompt asks for a deprecated API, stop and report it instead of following the prompt.
 - Before reporting, verify every claim you wrote in the docs against the code, and every relative link and anchor with a script.
@@ -99,7 +99,7 @@ Rules for any AI coding agent working in this repository.
 
 - Idiomatic Kotlin, official code style (`kotlin.code.style=official`).
 - No dead code, no commented-out code.
-- No comments in production code (`src/main`); in tests, comments only for non-obvious decisions.
+- No comments in production code (`src/main`); in tests, comments only for non-obvious decisions. Exception: an already applied Flyway migration is never edited, so the two column comments in `V1` stay (HANDOFF decision 33).
 
 ## Definition of done
 

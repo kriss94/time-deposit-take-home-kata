@@ -45,7 +45,7 @@ Workflow per step:
 3. The agent reads `AGENTS.md`, `HANDOFF.md`, `PLAN.md` and the code. It implements tests first, in small steps, running `./mvnw -B verify`.
 4. The agent runs `change-reviewer`, fixes blockers, updates `HANDOFF.md`, saves the prompt and proposes atomic commits and a PR description.
 5. The human reviews the diff, optionally runs `/code-review`, and decides which findings to apply.
-6. The human commits, opens the PR (CI runs) and merges into `main`. The agent never committed or pushed: `AGENTS.md` forbids history- and branch-changing git commands.
+6. The human commits, opens the PR (CI runs) and merges into `main`. The agent never pushed, and it committed only at the very end of step 9: `AGENTS.md` forbids history- and branch-changing git commands, and the human explicitly allowed the agent to make the last three commits of step 9 after reviewing them.
 
 ## 2. The brief
 
@@ -588,7 +588,7 @@ git diff upstream/main:kotlin/src/main/kotlin/org/ikigaidigital/TimeDeposit.kt \
 | 6. Persistence (PR #7) | The agent added Flyway, the JDBC adapter, keyset batching, the policy wiring and the Testcontainers tests. | Chose the review fixes (`NUMERIC(15,2)`, test isolation) and kept the seed on by default. | Boilerplate-heavy integration code, with tests on a real database. |
 | 7. Time deposit API (PR #8) | The agent built the endpoints, DTOs, OpenAPI docs, E2E and contract tests, and ran the manual walkthrough. | Chose the `FOR UPDATE` fix from `/code-review`, merged two commits, checked Swagger. | Thin adapter code with contract tests; the concurrency decision needed a human. |
 | 8. Submission docs (PR #9) | The agent wrote the README Solution section and the AI docs, and verified every documented command on a fresh database. | Supplied the facts about the AI setup and the human decisions; reviewed the wording. | Docs must match the code, and the agent can check them against it. |
-| 9. Final review (`fix/final-review`) | The agent wrote `ASSUMPTIONS.md` and this file, removed all comments from production code (human decision) and added the recurrence rules, re-ran the proofs and mutants, and did a full review. | Merged the updated upstream README, decided how `days` is handled and that production code has no comments, chose the key prompts, supplied the setup facts. | The submission checklist changed on the last day; the agent can check every claim against the code quickly. |
+| 9. Final review (`fix/final-review`) | The agent wrote `ASSUMPTIONS.md` and this file, removed the comments from the Kotlin production code (human decision) and added the recurrence rules, re-ran the proofs and mutants, and did a full review, which added a test pinning one transaction per update batch. | Merged the updated upstream README, decided how `days` is handled, that the Kotlin production code has no comments and that the applied `V1` migration keeps its two, chose the key prompts, supplied the setup facts. | The submission checklist changed on the last day; the agent can check every claim against the code quickly. |
 
 ## 7. How to reproduce the setup
 
