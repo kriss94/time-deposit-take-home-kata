@@ -189,7 +189,7 @@ No production file changes: the scan registers the policy, Spring injects it int
 
 ### Assumptions
 
-All 24 assumptions are in [ASSUMPTIONS.md](ASSUMPTIONS.md): what was unclear, what we assumed and why, and which test pins it. The README asks for code comments; the Kotlin production code deliberately has none, and ASSUMPTIONS.md justifies each assumption instead. Only the already applied `V1` migration keeps its two column comments, because editing it would change its Flyway checksum. Where the README wording and the legacy code differ, the code wins. The main ones:
+All 24 assumptions are in [ASSUMPTIONS.md](ASSUMPTIONS.md): what was unclear, what we assumed and why, and which test pins it. As the README asks, the code justifies them in comments: comments only for non-obvious decisions; assumptions are commented with their ASSUMPTIONS.md ID (e.g. `// ASSUMPTIONS.md A7: …` where the rule is applied). Where the README wording and the legacy code differ, the code wins. The main ones:
 - One POST = one `updateBalance` call = one month of interest at the annual rate ÷ 12, compounding on the current balance. The POST is not idempotent, and the caller sets the monthly cadence.
 - `days` is the deposit's age, maintained outside this service, so updates never move a deposit across a threshold. Thresholds come from the code: interest from day 31, premium from day 46, student up to day 365, with no pro-rating. Unknown or differently cased plans earn 0%.
 - Legacy `Double` rounding is kept to the cent (18.00 → 18.01). Money is stored as `NUMERIC(15,2)` and returned with two decimals.

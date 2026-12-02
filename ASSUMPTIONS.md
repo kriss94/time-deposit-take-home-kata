@@ -2,7 +2,7 @@
 
 Details the README leaves open, what we assumed and why. Where the README wording and the legacy `TimeDepositCalculator` differ, the legacy code wins: the README says it "is functioning correctly" and its behaviour must not change.
 
-- IDs are stable. The README asks to justify assumptions in code comments. By the author's decision, the Kotlin production code has no comments, and this file is where every assumption is justified instead. The two column comments in the already applied `V1` migration stay, because editing it would change its Flyway checksum.
+- IDs are stable. The README asks to justify assumptions in code comments. The code has comments only for non-obvious decisions; assumptions are commented with their `ASSUMPTIONS.md` ID (e.g. `// ASSUMPTIONS.md A7: …` where the rule is applied). This file is the full list and holds the justification.
 - **Pinned by** names the test that fails if the assumption stops holding. Test classes are in `src/test/kotlin/org/ikigaidigital/`.
 - Decisions and rejected alternatives: [PLAN.md §8](PLAN.md#8-decisions) and [HANDOFF.md → Decisions](HANDOFF.md#decisions).
 
