@@ -15,3 +15,4 @@ From 02 on, each file ends with a "Follow-ups" section: later messages in the sa
 | 07 | [Time deposit API](07-time-deposit-api.md) | The two REST endpoints, OpenAPI docs, HTTP E2E and contract tests (step 7). |
 | 08 | [Submission docs](08-submission-docs.md) | README run/Swagger instructions, design, assumptions, AI workflow summary (step 8). |
 | 09 | [Final review](09-final-review.md) | Final review; `ASSUMPTIONS.md`, `AI_USAGE.md` and recurrence rules for the updated submission checklist (step 9). |
+| 10 | [Restore code comments](10-restore-code-comments.md) | Restore the code comments and point each applied assumption to its `ASSUMPTIONS.md` ID; decision 34 supersedes 32. |
