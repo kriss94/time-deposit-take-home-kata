@@ -22,7 +22,7 @@ Decisions here were approved by the human on 2026-12-01; changing one requires a
 | Hexagonal architecture | Domain / application / adapters / config packages | Section 3 | change-reviewer |
 | Testcontainers | PostgreSQL container via `@ServiceConnection` | `src/test/.../TestcontainersConfiguration` | Persistence + E2E tests |
 | Invalid input handling not required | Not built | — | — |
-| Ambiguities justified in code comments | `ASSUMPTIONS.md` (stable IDs, "Pinned by" tests); no comments in the Kotlin production code (HANDOFF decision 32, a deliberate departure from the README wording); the applied `V1` migration keeps its two column comments (decision 33) | `ASSUMPTIONS.md` | change-reviewer |
+| Ambiguities justified in code comments | `ASSUMPTIONS.md` (stable IDs, "Pinned by" tests); in code, comments only for non-obvious decisions; assumptions are commented with their `ASSUMPTIONS.md` ID (HANDOFF decision 34) | `ASSUMPTIONS.md`, `// ASSUMPTIONS.md A<n>` comments in `src/main` | change-reviewer |
 | How to trigger endpoints via Swagger; AI usage docs | Appended README section, `ASSUMPTIONS.md`, `AI_USAGE.md`, `docs/ai/prompts/` | Steps 8–9 | Manual check |
 
 ## 2. Legacy behaviour

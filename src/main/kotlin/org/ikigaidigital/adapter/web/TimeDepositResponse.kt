@@ -6,6 +6,7 @@ import org.ikigaidigital.domain.Withdrawal
 import java.math.BigDecimal
 import java.time.LocalDate
 
+// Separate from the read model even though the fields match: this is the README's HTTP contract.
 data class TimeDepositResponse(
     @field:Schema(example = "2")
     val id: Int,
